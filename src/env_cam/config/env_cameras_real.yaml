@@ -1,0 +1,73 @@
+# 實體環境相機的內外參 (樹莓派的 ROI、車上的融合都讀這個檔)。由主電腦的校正工具產生 / 更新:
+#   內參 (fx fy cx cy fisheye_k): src/env_cam/main_pc/tools/calib_intrinsics.py
+#   外參 (rvec tvec, OpenCV solvePnP: p_cam = R(rvec) p_world + tvec): .../calib_extrinsics.py
+# 世界座標 = LiDAR 地圖的 map 座標 (Nav2 / 融合用的那個), z = 地板。
+# 還沒校正的相機用 usd_quat_wxyz + position (從 Isaac 的配置抄來的) 先頂著, 只能拿來跑流程。
+# 改了之後要同步到樹莓派與車上: src/env_cam/main_pc/setup/pis.sh deploy 與 pis.sh car-sync
+width: 1456
+height: 1088
+cameras:
+  - name: env_cam_0
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [4.73, 0, 2.75]
+    usd_quat_wxyz: [0.580287795, 0.404061969, 0.404061969, 0.580287795]
+    calib: {status: template_from_isaac}
+  - name: env_cam_1
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [4.73, 3.19, 2.75]
+    usd_quat_wxyz: [0.377631483, 0.278922949, 0.524577772, 0.710221524]
+    calib: {status: template_from_isaac}
+  - name: env_cam_2
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [0, 3.19, 2.75]
+    usd_quat_wxyz: [0, 0, -0.509792355, -0.86029748]
+    calib: {status: template_from_isaac}
+  - name: env_cam_3
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [-4.73, 3.19, 2.75]
+    usd_quat_wxyz: [0.377631483, 0.278922949, -0.524577772, -0.710221524]
+    calib: {status: template_from_isaac}
+  - name: env_cam_4
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [-4.73, 0, 2.75]
+    usd_quat_wxyz: [0.580287795, 0.404061969, -0.404061969, -0.580287795]
+    calib: {status: template_from_isaac}
+  - name: env_cam_5
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [-4.73, -3.19, 2.75]
+    usd_quat_wxyz: [0.710221524, 0.524577772, -0.278922949, -0.377631483]
+    calib: {status: template_from_isaac}
+  - name: env_cam_6
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [0, -3.19, 2.75]
+    usd_quat_wxyz: [0.86029748, 0.509792355, 0, 0]
+    calib: {status: template_from_isaac}
+  - name: env_cam_7
+    fx: 808.5
+    fy: 808.5
+    cx: 728
+    cy: 544
+    position: [4.73, -3.19, 2.75]
+    usd_quat_wxyz: [0.710221524, 0.524577772, 0.278922949, 0.377631483]
+    calib: {status: template_from_isaac}

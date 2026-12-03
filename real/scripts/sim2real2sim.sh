@@ -27,7 +27,7 @@ set -e
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 S2R_ROOT="$(cd "$REPO_ROOT/.." && pwd)"
 NAME=s2r_real
-PACKAGES="${PACKAGES:-car_teleop car_loc_lidar car_loc_imu car_loc_wheel car_loc_fusion car_loc_multicam car_loc_camera calibrate_env_pkg bringup_pkg mlp_control_pkg sensor_mpc_pkg nav_mpc_pkg}"
+PACKAGES="${PACKAGES:-car_teleop car_loc_lidar car_loc_imu car_loc_wheel car_loc_fusion car_loc_multicam car_loc_camera calibrate_env_pkg bringup_pkg mlp_control_pkg sensor_mpc_pkg nav_mpc_pkg env_cam_car}"
 
 if docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
     exec docker exec -it "$NAME" bash --rcfile /s2r/.bashrc
