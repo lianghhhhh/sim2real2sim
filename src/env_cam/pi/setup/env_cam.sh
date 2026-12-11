@@ -18,7 +18,7 @@
 #   3. 背景跑 env_cam_pi.pi_main (nohup, ssh 斷了也繼續跑), 輸出在 ~/env_cam/logs/pi_main.log
 #
 # 設定在 ~/env_cam/env_cam.conf (pis.sh deploy 依主電腦的 pis.conf 產生):
-#   NAME=env_cam_0  BRIDGE=192.168.1.50  EXTRA_ARGS="--fps 10 --exposure-us 3000"  IFACE=eth0  PTP=on
+#   NAME=env_cam_0  BRIDGE=192.168.1.50  EXTRA_ARGS="--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320"  IFACE=eth0  PTP=on
 # PTP=off: 不對時 (沒有 sudo 時只能這樣, 但時戳就只準到系統時鐘的程度, 不建議)。
 set -u
 ROOT="${ENV_CAM_ROOT:-$HOME/env_cam}"
@@ -59,11 +59,28 @@ camera_busy() {
     if sudo -n true 2>/dev/null; then pids=$(sudo fuser $devs 2>/dev/null)
     else pids=$(fuser $devs 2>/dev/null); fi
     pids=$(echo "$pids" | tr -s ' ' '\n' | grep -E '^[0-9]+$' | sort -u)
-    [ -z "$pids" ] && return 1
+    local busy=0 comm unit
     for p in $pids; do
+        comm=$(ps -o comm= -p "$p" 2>/dev/null)
+        # 桌面的影音服務: 開著 /dev/media* 但不會擋住 picamera2 (2026-12-10 在 cam5 上它們開著,
+        # 相機照樣開得起來)。不算佔用。
+        case "$comm" in pipewire|pipewire-pulse|wireplumber) continue ;; esac
+        busy=1
+        unit=$(grep -o '[^/]*\.service' "/proc/$p/cgroup" 2>/dev/null | head -1)
         echo "   PID $p  使用者 $(ps -o user= -p "$p" 2>/dev/null)  $(ps -o args= -p "$p" 2>/dev/null | cut -c1-80)"
+        case "$unit" in
+            ""|user@*|session-*) ;;
+            *) echo "     (系統服務 $unit: 對方同意的話 sudo systemctl stop $unit, 用完 sudo systemctl start $unit)" ;;
+        esac
     done
-    return 0
+    [ "$busy" = 1 ]
+}
+
+cpu_hogs() {
+    # 別的程式吃很多 CPU 時 YOLO 會慢 (onnxruntime 4 執行緒會跟它互搶): 只警告, 不擋。
+    # %CPU 是那支程式從開始到現在的平均。
+    ps -eo pid,user,pcpu,args --sort=-pcpu 2>/dev/null | awk -v me=$$ \
+        'NR > 1 && $1 != me && $3 >= 50 { printf "   PID %s  %s  %s%%  ", $1, $2, $3; for (i = 4; i <= NF && i < 8; i++) printf "%s ", $i; print "" }'
 }
 
 ptp_start() {
@@ -128,6 +145,10 @@ app_start() {
     if alive "$RUN/pi_main.pid"; then say "已經在跑 ($(cat "$RUN/mode" 2>/dev/null)), 要換模式用 switch"; return 1; fi
     if camera_busy > "$RUN/busy.txt"; then
         say "!! 相機正在被別的程式使用, 先請對方關掉:"; cat "$RUN/busy.txt"; return 1
+    fi
+    if [ "$mode" != preview ] && cpu_hogs > "$RUN/cpu.txt" && [ -s "$RUN/cpu.txt" ]; then
+        say "注意: 有別的程式在吃 CPU, YOLO 會變慢。pis.conf 的 PI_EXTRA_ARGS 加 --threads 2 會好一點:"
+        cat "$RUN/cpu.txt"
     fi
     local model="$ROOT/models/model.onnx"
     [ "$mode" != preview ] && [ ! -f "$model" ] && { say "沒有 $model (主電腦 pis.sh deploy)"; return 1; }

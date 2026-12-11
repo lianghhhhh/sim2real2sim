@@ -12,6 +12,8 @@
   * (1, N, 6)        end-to-end 模型 (YOLO26 / YOLOv10, 現在的 best.onnx 就是 YOLO26n):
                      每列 [x1, y1, x2, y2, conf, cls], 已經做過 NMS
   * (1, 4+nc, A)     YOLOv8 / YOLO11 的原始輸出: [cx, cy, w, h, 各類分數], 這裡做 NMS
+                     (YOLO26 用 nms=False 以外的預設匯出也是這種; real_car_v1_320.onnx 就是)
+imgsz = 0 (預設): 用模型裡寫死的輸入大小 (512 / 320 ...), 換模型不用跟著改參數。
 src/env_cam/test/test_env_cam_real.py 有拿它跟 ultralytics 比同一張圖的結果。
 """
 from __future__ import annotations
@@ -50,13 +52,17 @@ def letterbox(bgr, n):
 
 class OrtYolo:
 
-    def __init__(self, model_path: str, imgsz: int = 512, conf: float = 0.25,
-                 class_id: int = -1, threads: int = 0, providers=None, iou: float = 0.7):
+    def __init__(self, model_path: str, imgsz: int = 0, conf: float = 0.25,
+                 class_id: int = -1, threads: int = 0, providers=None, iou: float = 0.7,
+                 spin: bool = False):
         import onnxruntime as ort
         self.path = os.path.abspath(model_path)
         so = ort.SessionOptions()
         if threads > 0:
             so.intra_op_num_threads = int(threads)
+        # spinning = 閒著的執行緒空轉等下一份工作。2026-12-10 在 Pi 5 實測 (YOLO26n 512, 4 執行緒):
+        # 樹莓派閒著時 開 72 / 關 73 ms 一樣; 有別的程式佔 ~2 核時 開 266 / 關 155 ms。所以預設關。
+        so.add_session_config_entry('session.intra_op.allow_spinning', '1' if spin else '0')
         avail = ort.get_available_providers()
         if providers is None:
             providers = [p for p in ('CUDAExecutionProvider', 'CPUExecutionProvider')
@@ -65,8 +71,10 @@ class OrtYolo:
         self.inp = self.sess.get_inputs()[0]
         shp = self.inp.shape
         fixed = shp[2] if isinstance(shp[2], int) else None
+        if int(imgsz) <= 0:                               # 0 = 照模型
+            imgsz = fixed or 512
         if fixed is not None and int(imgsz) != fixed:
-            raise ValueError(f'imgsz={imgsz} 跟模型的輸入 {shp} 不一樣 —— 用 --imgsz {fixed}')
+            raise ValueError(f'imgsz={imgsz} 跟模型的輸入 {shp} 不一樣 —— 用 --imgsz {fixed} (或 0 = 照模型)')
         self.imgsz = int(imgsz)
         self.conf = float(conf)
         self.iou = float(iou)
@@ -139,11 +147,11 @@ class BlobDetector:
         return [Detection(x + w / 2, y + h / 2, 0.9, float(w), float(h), 0)]
 
 
-def make_detector(model_path: str, imgsz: int = 512, conf: float = 0.25,
-                  class_id: int = -1, backend: str = 'auto', threads: int = 0):
-    """backend: auto | ort | ultralytics | blob (測試用)"""
+def make_detector(model_path: str, imgsz: int = 0, conf: float = 0.25,
+                  class_id: int = -1, backend: str = 'auto', threads: int = 0, spin: bool = False):
+    """backend: auto | ort | ultralytics | blob (測試用)。imgsz 0 = 照模型 (ultralytics / blob 用 512)"""
     if backend == 'blob':
-        return BlobDetector(imgsz)
+        return BlobDetector(imgsz if imgsz > 0 else 512)
     use_ort = backend == 'ort'
     if backend == 'auto':
         try:
@@ -152,6 +160,8 @@ def make_detector(model_path: str, imgsz: int = 512, conf: float = 0.25,
         except ImportError:
             use_ort = False
     if use_ort:
-        return OrtYolo(model_path, imgsz=imgsz, conf=conf, class_id=class_id, threads=threads)
+        return OrtYolo(model_path, imgsz=imgsz, conf=conf, class_id=class_id, threads=threads,
+                       spin=spin)
     from car_loc_camera.detector import CarDetector
-    return CarDetector(model_path=model_path, imgsz=imgsz, conf=conf, class_id=class_id)
+    return CarDetector(model_path=model_path, imgsz=imgsz if imgsz > 0 else 512, conf=conf,
+                       class_id=class_id)

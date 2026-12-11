@@ -63,9 +63,16 @@ class EnvCamBridge(Node):
             import yaml
             with open(cf, encoding='utf-8') as f:
                 cfg = yaml.safe_load(f)
+            templ = []
             for c in cfg.get('cameras', []):
                 if c.get('enabled', True):
                     self.topics[c['name']] = c.get('detection_topic') or f"/{c['name']}/car_bbox"
+                    if str((c.get('calib') or {}).get('status') or '').startswith('template'):
+                        templ.append(c['name'])
+            if templ:
+                self.get_logger().warn(
+                    f'{", ".join(templ)} 還沒校正 (calib.status template_from_isaac): 外參是 Isaac 抄來的, '
+                    '融合用它們的框算出來的位置會是錯的 —— 先跑 calib_intrinsics / calib_extrinsics')
         self.only_known = bool(self.topics)
         self.pubs = {}
         self.stats = {}

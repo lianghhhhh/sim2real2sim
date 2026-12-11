@@ -701,6 +701,9 @@ $S/pis.sh stop          # 今天不用了就停掉
 ## 9. 錄資料 → 自動標注 → 訓練實景 YOLO
 
 `best.onnx` 是用 Isaac 的畫面訓練的，實景**一定要重新訓練**。
+
+> 2026-12-10：已經有第一版實體車模型 `src/env_cam/models/real_car_v1_512.onnx`（用 Roboflow 手動標注、Stretch 512x512 訓練，`pis.conf` 的 `MODEL` 已經指向它），
+> 錄影上偵測率 ~100%（見第 13 節）。這一節的自動標注流程留給之後：模型在某些位置 / 光線認不好時，用它補資料重新訓練。
 不用手動一張一張框：外參和車型準了之後，把車的 3D 外形用 LiDAR 的位置投影到照片上，就是標注。
 
 ### 9.1 錄（車上 + 樹莓派同時）
@@ -930,12 +933,31 @@ ssh -t pi@192.168.1.100 '~/env_cam/env_cam.sh stop'
 
 * **沒外網時借主電腦的網路**（2026-12-03）：做了一個連不到外網的假樹莓派（docker 隔離網路 + sshd），`pis.sh setup` 自動走 ssh 通道 + `net_proxy.py` 完成 apt 和 pip（onnxruntime）安裝；`pis.sh net-shell car` 裡 https 通；結束後主電腦沒有殘留的 proxy，假樹莓派上也沒有留下 proxy 設定。
 
+### 2026-12-10 在實機驗證（cam5，Pi 5；用 `test_real_yolo/pi_camera.py`、`pi_video.py`、`bench_pi.py`，不是 env_cam.sh）
+
+| 項目 | 結果 |
+|---|---|
+| 實體車模型 `src/env_cam/models/real_car_v1_512.onnx`（YOLO26n 512，Roboflow Stretch 512x512 訓練） | 跟 `yolo_ort.py` 相容（輸入輸出跟舊模型一樣）；ONNX 與 PyTorch 輸出一致 |
+| Stretch 訓練 vs env_cam 的 letterbox / ROI 畫布（主電腦，錄影 299 幀） | 三種都認得 298–299/299，conf 0.94，框邊差 1–2 px → **不用改程式，也不用重新訓練** |
+| Pi 5 推論速度（樹莓派閒著） | 4 執行緒 72–75 ms，3 → 78，2 → 100，1 → 175；`--fps 10` 跟得上，曝光到出結果約 100 ms |
+| 樹莓派上有別人的程式（cam5 的 `skeleton-edge-node.service`，開機自動跑、佔 ~2.3 核、還開著相機） | 4 執行緒 + spinning 變成 266 ms；2 執行緒 133 ms。`yolo_ort.py` 改成預設不 spinning，`env_cam.sh start` 會警告吃 CPU 的程式 |
+| picamera2 設定（`queue=False`、`FrameDurationLimits`、固定曝光 + 自動增益、`RGB888`） | 跟 `sources.py` 一樣的設定在實機開得起來，畫面顏色正確；暗的時候增益會到 15.7（雜訊多） |
+| `SensorTimestamp` 的時鐘 | 拿 CLOCK_BOOTTIME 減它得到 ~100 ms（= 推論 75 + ~25），跟 BOOTTIME 一致 |
+| `pipewire` / `wireplumber` 開著 `/dev/media*` | 不會擋住 picamera2；`env_cam.sh` 的相機檢查改成不算它們 |
+| 實體車模型的框 | 包住整台車：夾爪、手臂、車頂的黑板子都在框裡 → 車型匯出時不要排除夾爪（見 `car_model_real.yaml` 檔頭） |
+| **2026-12-11：改用 320 輸入**（同一個 `best.pt` 匯出 `real_car_v1_320.onnx`，不重新訓練） | 實體車在原圖約 92×73 px，縮到 320 整張還有約 20 px。錄影離線：偵測到 100%，中心跟 512 差 1–3 px。Pi 5（4 執行緒）推論 29 ms（p95 35），`--fps 24` 跑到 23.5 fps，曝光到出結果 52 ms（512 是 10 fps、100 ms），溫度到約 60 °C |
+| 320 用一般輸出（程式做 NMS），不用 end-to-end | 320 的 end-to-end 匯出在離線測試偵測率掉到 91–99%，一般輸出 100%；`yolo_ort.py` 兩種都吃，NMS 約 0.2 ms |
+| 實體車的 ROI 參數 | 原本的 `--roi-scale 18 --roi-min 512` 是照 Isaac 的車（~28 px）訂的；實體車 92 px × 18 比整張圖還大，等於整張外面補灰，車只剩 ~18 px（中心誤差 p95 7.7 px）。改成 `--roi-scale 8 --roi-min 320`：車約 40 px，中位數 0.9 px、p95 1.6 px（預測偏半台車也一樣）。寫在 `pis.conf` 的 `PI_EXTRA_ARGS`，`pi_main` 的預設值不動（`sim_pis.sh` 還在用） |
+| 程式修改 | `pi_main --imgsz` 預設 0 = 照模型（之前預設 512，換 320 模型會直接報錯）；相機的 `calib.status` 還是 `template_from_isaac` 時 `pi_main` 不做 ROI（不然視窗開在錯的地方，偵測會掉到每秒一次），`env_cam_bridge` 會警告融合用的外參是假的 |
+
 ### 沒驗證（拿到設備才能確定）
 
 * 第 2.1 節的路由器設定是通用步驟，**沒有在你的路由器上做過**，選單名稱可能不一樣；`envcam-lan` 的 nmcli 指令也還沒在主電腦上實際跑（會改網路設定，留給你做）。
-* **Pi 5 CPU 跑 YOLO26n（512）的速度**：估計每張 80–150 ms，第 3.5 節實測。
+* ~~Pi 5 CPU 跑 YOLO26n（512）的速度~~：2026-12-10 實測 72–75 ms；2026-12-11 改 320 是 29 ms（見上表）。
+* 320 + `--fps 20` 長時間跑（10 分鐘以上）會不會過熱降頻；320 模型 2 執行緒的速度。
+* 320 在畫面角落、最遠處、光線變化下的偵測率（目前只有一段錄影、一台相機的角度）。
 * **`SensorTimestamp` 代表曝光的哪一刻**：程式假設是「曝光結束」。曝光 3 ms 時猜錯也只差 1.5 ms。
-* picamera2 的實際行為：`queue=False`、只固定曝光時間時增益會自動調整、`RGB888` 的通道順序。
+* ~~picamera2 的實際行為~~：2026-12-10 用同樣的設定在實機跑過（見上表）；`env_cam_pi.pi_main` 本身還沒在實機跑。
 * 樹莓派和主電腦的網卡有沒有 PTP 硬體時戳。
 * `pi_install.sh` / `env_cam.sh` 還沒在真的 Pi 上跑過（PTP、sudo、`fuser` 檢查相機都是模擬的），第一台請盯著輸出看。
 * 相機被佔用的檢查：看別的使用者的程序需要 sudo；不能 sudo 時可能看不到，那時程式本身開相機會失敗（`pis.sh logs` 看得到）。

@@ -49,8 +49,13 @@ def build_parser():
     ap.add_argument('--model', default='', help='YOLO 模型 (.onnx 或 NCNN 資料夾); 空 = car_loc_camera 的 best.onnx')
     ap.add_argument('--backend', default='auto', choices=['auto', 'ort', 'ultralytics', 'blob'],
                     help='blob = 測試用 (最大的白色區塊當車, 不用模型)')
-    ap.add_argument('--threads', type=int, default=4, help='onnxruntime 的執行緒數 (Pi 5 有 4 核)')
-    ap.add_argument('--imgsz', type=int, default=512)
+    ap.add_argument('--threads', type=int, default=4,
+                    help='onnxruntime 的執行緒數。Pi 5 閒著時 4 最快 (YOLO26n 512 約 72 ms, 320 約 30 ms); '
+                         '有別人的程式佔 CPU 時改 2 (2026-12-10 實測 512 133 ms, 4 會互搶變慢)')
+    ap.add_argument('--spin', action='store_true',
+                    help='讓 onnxruntime 的執行緒空轉等工作 (預設關: 有別的程式時會慢很多, 見 yolo_ort.py)')
+    ap.add_argument('--imgsz', type=int, default=0,
+                    help='YOLO 輸入大小; 0 = 照模型 (onnx 裡寫死的 512 / 320); ultralytics 後端 0 = 512')
     ap.add_argument('--conf', type=float, default=0.25)
     ap.add_argument('--class-id', type=int, default=-1)
     ap.add_argument('--no-detect', action='store_true', help='只開相機 + 預覽 (對焦 / 校正), 不跑 YOLO')
@@ -69,7 +74,8 @@ def build_parser():
     # 網路
     ap.add_argument('--bridge', default='', help='車上轉接節點的 IP[:port] (空 = 不送)')
     ap.add_argument('--odom-port', type=int, default=ODOM_PORT, help='在這個 port 收融合的位置')
-    # ROI (預設值跟 multicam_loc.yaml 的 multicam_detector 一樣)
+    # ROI (預設值跟 multicam_loc.yaml 的 multicam_detector 一樣 = Isaac 的車與模型;
+    #      實體車與 real_car_v1_320.onnx 用 --roi-scale 8 --roi-min 320, 寫在 pis.conf 的 PI_EXTRA_ARGS)
     ap.add_argument('--no-roi', action='store_true')
     ap.add_argument('--roi-scale', type=float, default=18.0)
     ap.add_argument('--roi-min', type=int, default=512)
@@ -87,6 +93,20 @@ def build_parser():
     ap.add_argument('--status-period', type=float, default=5.0)
     ap.add_argument('--max-frames', type=int, default=0, help='測試用: 處理這麼多幀就結束')
     return ap
+
+
+def calib_status(path, name):
+    """env_cameras_real.yaml 裡這台相機的 calib.status ('template_from_isaac' = 還沒校正; '' = 校正過)。"""
+    try:
+        import yaml
+        with open(path) as f:
+            cfg = yaml.safe_load(f) or {}
+        for c in cfg.get('cameras') or []:
+            if c.get('name') == name:
+                return str((c.get('calib') or {}).get('status') or '')
+    except Exception:  # noqa: BLE001  讀不到就當作校正過 (load_cameras 已經讀成功了)
+        pass
+    return ''
 
 
 def log(msg):
@@ -123,13 +143,20 @@ def main(argv=None):
             from car_loc_camera.detector import find_model
             model = find_model('')
         det = make_detector(model, imgsz=args.imgsz, conf=args.conf, class_id=args.class_id,
-                            backend=args.backend, threads=args.threads)
+                            backend=args.backend, threads=args.threads, spin=args.spin)
         log(f'YOLO {type(det).__name__} {getattr(det, "path", model)} 暖機中 ...')
         import numpy as np
         t0 = time.perf_counter()
-        det.detect(np.full((args.imgsz, args.imgsz, 3), 114, dtype=np.uint8))
-        log(f'YOLO 暖機完成 ({time.perf_counter() - t0:.1f} s)')
-    roi = RoiDetector(cam, car, det, roi=not args.no_roi, roi_scale=args.roi_scale,
+        det.detect(np.full((det.imgsz, det.imgsz, 3), 114, dtype=np.uint8))
+        log(f'YOLO 暖機完成 ({time.perf_counter() - t0:.1f} s), 輸入 {det.imgsz}x{det.imgsz}')
+    use_roi = not args.no_roi
+    status = calib_status(args.cameras, args.name) if cam is not None else ''
+    if use_roi and status.startswith('template'):
+        # 外參是從 Isaac 抄來的: ROI 的視窗會開在錯的地方, ROI 裡找不到車時只剩每
+        # --full-frame-period 秒一次的整張, 偵測頻率會掉到 ~1 Hz。校正好 (status 消失) 就自動開。
+        log(f'警告: {args.name} 還沒校正 (calib.status = {status}) —— 不做 ROI, 每張都跑整張')
+        use_roi = False
+    roi = RoiDetector(cam, car, det, roi=use_roi, roi_scale=args.roi_scale,
                       roi_min=args.roi_min, roi_timeout=args.roi_timeout,
                       full_frame_period=args.full_frame_period, forward_deg=args.forward_deg,
                       log=log)

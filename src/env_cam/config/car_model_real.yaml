@@ -5,6 +5,10 @@
 #   Isaac 開 kros_car_real.usd -> Play 幾秒 -> Script Editor 跑 car_loc_multicam/scripts/export_from_usd.py
 #   -> /tmp/car_loc_multicam_export/car_model.yaml 複製成這個檔 (保留這段說明)
 # points_shift / edge_bias_px 是 Isaac 上量的, 實體車要用 fit_car_model.py 重量 (先歸零)。
+# **實體車的 YOLO (src/env_cam/models/real_car_v1_512.onnx) 的框包住整台車**: 2026-12-10 看
+# test_real_yolo 的影片, 框含夾爪、手臂, 還有車頂那塊斜放的黑色板子。所以匯出實體車的車型時
+# **不要 --exclude grap** (下面 Isaac 的版本排除了夾爪, 因為 Isaac 的 YOLO 框不含它), 而且那塊
+# 黑板子要在 kros_car_real.usd 裡 (沒有的話外形會比框小, 定位會偏)。LiDAR 圓盤看板子有沒有擋住再決定。
 # ============================================================================================
 # 由 scripts/export_from_usd.py 從 kros_car_new.usd **按下 Play 之後**的 stage 匯出, --exclude grap,mesh_3
 # (visual mesh 的凸包頂點)。兩件事都是 2026-10-30 在 Isaac 斜拍畫面上對 YOLO 量出來的:
