@@ -18,7 +18,7 @@
 #   3. 背景跑 env_cam_pi.pi_main (nohup, ssh 斷了也繼續跑), 輸出在 ~/env_cam/logs/pi_main.log
 #
 # 設定在 ~/env_cam/env_cam.conf (pis.sh deploy 依主電腦的 pis.conf 產生):
-#   NAME=env_cam_0  BRIDGE=192.168.1.50  EXTRA_ARGS="--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320"  IFACE=eth0  PTP=on
+#   NAME=cam0  BRIDGE=192.168.1.50  EXTRA_ARGS="--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320"  IFACE=eth0  PTP=on
 # PTP=off: 不對時 (沒有 sudo 時只能這樣, 但時戳就只準到系統時鐘的程度, 不建議)。
 set -u
 ROOT="${ENV_CAM_ROOT:-$HOME/env_cam}"

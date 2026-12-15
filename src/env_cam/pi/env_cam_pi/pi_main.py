@@ -9,13 +9,13 @@
 常用的跑法 (平常不用直接打這些: ~/env_cam/env_cam.sh start <模式> 會帶好參數, 見 pi/README.md):
 
     # 正式: 偵測 + 送框
-    python3 -m env_cam_pi.pi_main --name env_cam_0 --bridge 192.168.1.50
+    python3 -m env_cam_pi.pi_main --name cam0 --bridge 192.168.1.50
     # 只開相機 + 預覽網頁 (對焦、拍校正照片), 不跑 YOLO
-    python3 -m env_cam_pi.pi_main --name env_cam_0 --no-detect
+    python3 -m env_cam_pi.pi_main --name cam0 --no-detect
     # 錄訓練資料 (每秒 2 張全解析度 JPEG), 同時照常送框
-    python3 -m env_cam_pi.pi_main --name env_cam_0 --bridge ... --record ~/env_cam/records
+    python3 -m env_cam_pi.pi_main --name cam0 --bridge ... --record ~/env_cam/records
     # 設備到之前, 在筆電上用 webcam 測流程 / 在 Isaac 上演練 (ROS 影像)
-    python3 -m env_cam_pi.pi_main --name env_cam_0 --source opencv:0 --bridge 127.0.0.1
+    python3 -m env_cam_pi.pi_main --name cam0 --source opencv:0 --bridge 127.0.0.1
     python3 -m env_cam_pi.pi_main --name env_cam_0 --source ros:/env_cam_0/rgb \\
         --cameras .../car_loc_multicam/config/env_cameras.yaml --bridge 127.0.0.1
     (Isaac 演練用 main_pc/tools/sim_pis.sh 一次開 8 個)
@@ -66,6 +66,9 @@ def build_parser():
                     help='相機幀率 = 處理頻率。設成 YOLO 跟得上的值, 影像才不會排隊變舊')
     ap.add_argument('--width', type=int, default=1456)
     ap.add_argument('--height', type=int, default=1088)
+    ap.add_argument('--rotate', type=int, default=0, choices=[0, 180],
+                    help='180 = 相機倒裝在天花板: 一拿到影像就轉 180 度, 之後 (預覽 / 存照 / 錄影 / ROI / YOLO)'
+                         ' 全部用轉正的畫面。內參要在加了這個參數之後拍的照片上校正')
     ap.add_argument('--exposure-us', type=float, default=3000.0,
                     help='固定曝光 (µs); 0 = 自動。車會動, 曝光太長會糊 (1 m/s x 3 ms = 3 mm)')
     ap.add_argument('--gain', type=float, default=0.0, help='類比增益; 0 = 自動 (曝光固定時由增益補亮度)')
@@ -121,6 +124,7 @@ def main(argv=None):
     from .roi import RoiDetector
     from .sources import frame_name, open_source
     from .yolo_ort import make_detector
+    import cv2
 
     # ---- 相機的校正與車型 (沒有也能跑: 不做 ROI, 框照樣送) -------------------------
     cam = car = None
@@ -208,6 +212,8 @@ def main(argv=None):
             if r is None:
                 break
             bgr, t_ns, meta = r
+            if args.rotate == 180:
+                bgr = cv2.flip(bgr, -1)          # 上下 + 左右 = 轉 180 度 (主電腦 0.09 ms/幀, Pi 沒量)
             last_meta = meta
             t = t_ns * 1e-9
             # 融合的位置 (非阻塞, 把排著的都讀掉, 留最新的)

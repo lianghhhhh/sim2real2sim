@@ -9,7 +9,7 @@
 滾輪 / 按鈕縮放 (放大到 3x 再點比較準)。每點一下就自動存檔。
 只需要 Python 標準函式庫 (要畫預測點才需要 numpy + PyYAML)。
 
-照片檔名是預覽網頁存的 `env_cam_0_<秒>_<奈秒>.png` 時, 相機名字從檔名來; 不是的話用 --cam 指定
+照片檔名是預覽網頁存的 `cam0_<秒>_<奈秒>.png` 時, 相機名字從檔名來; 不是的話用 --cam 指定
 (只能一張)。像素用「像素左緣 = 整數」的連續座標 (跟 YOLO / camera_model.py 一樣)。
 """
 from __future__ import annotations
@@ -98,7 +98,7 @@ def main(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('images', nargs='+')
     ap.add_argument('--out', default='car_run_data/env_cam/clicks', help='存 <相機>.json 的資料夾')
-    ap.add_argument('--cam', default='', help='只有一張、檔名不是 env_cam_N_... 時用')
+    ap.add_argument('--cam', default='', help='只有一張、檔名不是 camN_... 時用')
     ap.add_argument('--markers', default='', help='標記點座標 CSV (畫預測點用, 可省略)')
     ap.add_argument('--cameras', default='', help='env_cameras_real.yaml (畫預測點用)')
     ap.add_argument('--port', type=int, default=8765)

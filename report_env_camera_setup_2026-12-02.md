@@ -1,6 +1,7 @@
 # 實體環境相機架設步驟：從拿到樹莓派與相機，到定位與導航跑起來
 
 > 2026-12-02 · 程式碼在 [src/env_cam/](src/env_cam/)，依「在哪台機器上跑」分成 `pi/`、`car/`、`main_pc/` 三個資料夾
+> **2026-12-15 更新**：相機名字定為 `cam0`–`cam7`、相機倒裝（`--rotate 180`）、8 台一起看（`pis.sh view`）、訓練與車型匯出的指令修正。改了什麼見**第 14 節**；每支程式的全部參數見各資料夾的 README
 > 前一份規劃：[report_env_camera_plan_2026-10-28.md](report_env_camera_plan_2026-10-28.md)
 > 多相機定位本身（融合的原理）：[src/car_loc_multicam/README.md](src/car_loc_multicam/README.md)
 
@@ -44,8 +45,8 @@
 
 | | |
 |---|---|
-| **做什麼** | 每一幀：① 拍照（1456×1088、固定 3 ms 短曝光，車在動不會糊）② 蓋曝光時刻 ③ ROI：用車上回送的位置 + 這台的內外參 + 車型，算出車在畫面哪裡，以它為中心裁一塊縮成 512×512（車固定約 28 px，跟 YOLO 訓練時一樣大）。還沒收到位置時看整張 ④ YOLO ⑤ UDP 送框。**沒看到車也送一則空的**（融合靠它知道相機還活著） |
-| **另外** | 預覽網頁 `http://<樹莓派 IP>:8080/`：即時畫面 + ROI（黃）/ 預測框（藍）/ YOLO 框（綠）+ 對焦數值；「存一張全解析度 PNG」給校正用 |
+| **做什麼** | 每一幀：① 拍照（1456×1088、固定 3 ms 短曝光，車在動不會糊；相機倒裝時 `--rotate 180` 先轉正）② 蓋曝光時刻 ③ ROI：用車上回送的位置 + 這台的內外參 + 車型，算出車在畫面哪裡，以它為中心裁一塊縮成模型的輸入大小（實體車：預測框 × 8 的視窗縮成 320×320，車約 40 px；Isaac 演練：× 18、512×512、車約 28 px）。還沒收到位置、或相機還沒校正時看整張 ④ YOLO ⑤ UDP 送框。**沒看到車也送一則空的**（融合靠它知道相機還活著） |
+| **另外** | 預覽網頁 `http://<樹莓派 IP>:8080/`：即時畫面 + ROI（黃）/ 預測框（藍）/ YOLO 框（綠）+ 對焦數值；「存一張全解析度 PNG」給校正用。只在有人看時才壓 JPEG，幾個人一起看也只壓一次；`/stream.mjpg?scale=0.25&fps=2&focus=0` 給主電腦的 8 格總覽用 |
 | **輸入** | 相機影像；車上回送的融合位置（UDP 47801）；`config/` 的內外參與車型；YOLO 模型 |
 | **輸出** | UDP 框 → 車上 47800 |
 | **不做** | 定位、ROS、IMU、地圖；也不知道其他 7 台 |
@@ -66,13 +67,13 @@ YOLO 只用 onnxruntime（`yolo_ort.py`），樹莓派不用裝 torch。檔案�
 | **相機一次只能一個程式用** | `start` 會先檢查，被別人佔著就不啟動（會列出是誰）。**用完一定要 `stop`**，相機才會還給別人 |
 | **需要 sudo** | 只有對時要（暫停服務、跑 ptp4l）。你的帳號 sudo 要密碼的話，`pis.sh start` 沒辦法替你打密碼：改用 `pis.sh start-tty`（一台一台問），或自己 ssh 進去跑 |
 | **最重要：相機不能被動到** | 內參綁著**鏡頭的對焦和光圈**，外參綁著**相機裝的位置和角度**。別人轉了鏡頭、搬了相機、或把樹莓派換了位置，對應的校正就要重做（第 4 / 7 節）。最好在鏡頭和支架上貼「請勿調整」 |
-| **名字跟著位置走** | `env_cam_0` 是「裝在某個位置的那顆相機」。如果樹莓派之間互換位置，`pis.conf` 裡的 IP 要跟著換，或重做外參 |
+| **名字跟著位置走** | `cam0` 是「裝在某個位置的那顆相機」。如果樹莓派之間互換位置，`pis.conf` 裡的 IP 要跟著換，或重做外參 |
 
 ### 0.4 【車上】`src/env_cam/car/`（ROS package `env_cam_car`）：收框 → 融合
 
 | | |
 |---|---|
-| **做什麼** | `env_cam_bridge`：收 8 台的 UDP 框，發成 `/env_cam_0..7/car_bbox`。格式跟 Isaac 上的 `multicam_detector` **一模一樣**，所以融合程式完全不用改。同時把 `/fusion_loc/odom` 以 20 Hz 回送給每台送過框的樹莓派 |
+| **做什麼** | `env_cam_bridge`：收 8 台的 UDP 框，發成 `/env_cam_0..7/car_bbox`（`cam0` → `/env_cam_0/car_bbox`，照 `env_cameras_real.yaml` 的 `detection_topic`；`frame_id` = `cam0`）。格式跟 Isaac 上的 `multicam_detector` **一模一樣**，所以融合程式完全不用改。同時把 `/fusion_loc/odom` 以 20 Hz 回送給每台送過框的樹莓派 |
 | **融合** | 照舊用 `collect_all` / `sensor_mpc` / `nav_mpc` 開，多給 `detector:=false`（車上不跑 YOLO）和 `cameras_file:=` / `car_model_file:=`（讀實體相機的設定檔） |
 | **輸入** | UDP 框（47800）；IMU、輪速、LiDAR（跟現在一樣） |
 | **輸出** | `/env_cam_i/car_bbox`、`/fusion_loc/odom`、UDP 位置回送 |
@@ -88,6 +89,7 @@ bridge 不用設定樹莓派的 IP：它從收到的封包學會每台的位址�
 |---|---|
 | **一直**（開機自動） | PTP 主時鐘（給樹莓派，有線，µs 等級）+ chrony server（給車，Wi-Fi，ms 等級）。`setup/main_pc_time.sh` 設一次 |
 | 每次用 / 架設 | `setup/pis.sh`：透過 ssh 一次操作 8 台樹莓派（安裝、部署、**start / switch / stop**、看狀態、檢查對時、收照片），設定在 `setup/pis.conf` |
+| 跑的時候（想看畫面時） | `pis.sh view`：產生 8 格總覽網頁，瀏覽器直接連每台樹莓派的預覽串流（不經過車） |
 | 校正 | `tools/`：棋盤格 → 內參；點地上的標記點 → 外參；標記點對到 LiDAR 地圖 |
 | 訓練 YOLO | `tools/`：自動標注 → 訓練集 → `run.sh yolo ...` |
 | 設備到之前 | `tools/sim_pis.sh`：在 Isaac 上開 8 個假樹莓派演練 |
@@ -103,7 +105,7 @@ bridge 不用設定樹莓派的 IP：它從收到的封包學會每台的位址�
 
 **兩邊一定要對得上的三件事**：
 
-1. **相機名字**：`env_cam_0` ~ `env_cam_7`。`pis.conf`、`env_cameras_real.yaml`、topic 名字都用同一組。
+1. **相機名字**：`cam0` ~ `cam7`，位置跟 Isaac 的 `env_cam_0` ~ `env_cam_7` 一一對應（2026-12-15 定案，對照表見 `src/env_cam/README.md`）。`pis.conf`、`env_cameras_real.yaml` 用同一組名字；框的 topic 沿用 Isaac 的 `/env_cam_i/car_bbox`（yaml 的 `detection_topic`）。
 2. **UDP 訊息格式**：`udp_protocol.py` 在 `pi/` 和 `car/` 各有一份，**內容必須一模一樣**。改了一份要複製到另一份，測試會檢查。
 3. **時鐘**：樹莓派（PTP）和車（chrony）都對到主電腦。
 
@@ -187,11 +189,14 @@ ros2 launch car_loc_multicam multicam_loc.launch.py evaluate:=true detector:=fal
 
 ### 1.4 規劃 IP，填 `pis.conf`
 
+> **實際使用的設定（2026-12-15）**：樹莓派 `cam0`–`cam7` = 192.168.76.10–17，車（`BRIDGE`）192.168.76.111，主電腦 192.168.76.100，見 `pis.conf`。
+> 這一節和第 2 節的 192.168.1.x 是當初的範例規劃，照做時把網段換成 192.168.76.x（例如 `main_pc_time.sh enp7s0 192.168.76.0/24`、`car_time.sh 192.168.76.100`）。
+
 先決定每台機器的 IP（下面是預設的規劃），設備到了之後照**第 2.1 節**在 Wi-Fi 路由器上把這些 IP 綁死。
 IP 跟這裡不一樣的話，改 [src/env_cam/main_pc/setup/pis.conf](src/env_cam/main_pc/setup/pis.conf)：
 
 ```
-env_cam_0 192.168.1.100      # ... 一直到 env_cam_7; 第三欄可以寫那台的帳號 (共用的樹莓派帳號可能不一樣)
+cam0 192.168.1.100      # ... 一直到 cam7; 第三欄可以寫那台的帳號 (共用的樹莓派帳號可能不一樣)
 PI_USER=pi                   # 你在樹莓派上的帳號
 BRIDGE=192.168.1.50          # 車上電腦 (樹莓派把框送到這裡)
 CAR_USER=kros
@@ -232,7 +237,7 @@ MODEL=src/car_loc_camera/resource/best.onnx
 | Wi-Fi 路由器自己 | — | 192.168.1.1 |
 | 主電腦 | 有線 `enp7s0` → PoE 交換器 | 192.168.1.10 |
 | 車上電腦 | Wi-Fi（我們的路由器） | 192.168.1.50 |
-| env_cam_0 ~ env_cam_7 | 有線 → PoE 交換器 | 192.168.1.100 ~ 107 |
+| cam0 ~ cam7 | 有線 → PoE 交換器 | 192.168.1.100 ~ 107 |
 | 其他（手機、筆電…） | 隨便 | 路由器自動發 192.168.1.150 ~ 199 |
 
 > **主電腦只有一個有線網孔**（`enp7s0`，現在插學校網路、固定 IP 140.116.82.227）。照這個接法，它要改插交換器，
@@ -333,9 +338,9 @@ MAC 長得像 `d8:3a:dd:12:34:56`。**要查「連到這個區網的那張網卡
 > sudo nmcli con modify "<Wi-Fi 名稱>" 802-11-wireless.cloned-mac-address permanent
 > ```
 
-**樹莓派：一台一台接，順便貼名字。** 名字（env_cam_0~7）跟著「天花板上的那個位置」走（外參是那個位置量的），所以：
+**樹莓派：一台一台接，順便貼名字。** 名字（cam0~7）跟著「天花板上的那個位置」走（外參是那個位置量的），所以：
 
-1. 決定這台要裝在哪個位置 → 它就是 `env_cam_N`，**在樹莓派外殼上貼標籤**。
+1. 決定這台要裝在哪個位置 → 它就是 `camN`，**在樹莓派外殼上貼標籤**。
 2. 只把這一台接上 PoE 交換器（接上就開機），等 1 分鐘。
 3. 路由器管理頁的「**用戶端清單 / 已連線裝置 / Client List**」會多出一台（名稱通常是 `raspberrypi` 或它的 hostname），記下它的 **MAC** 和目前的 IP。
    Raspberry Pi 的 MAC 常見開頭：`d8:3a:dd`、`2c:cf:67`、`dc:a6:32`、`e4:5f:01`。
@@ -347,8 +352,8 @@ MAC 長得像 `d8:3a:dd:12:34:56`。**要查「連到這個區網的那張網卡
 把結果填進一張表（留著，樹莓派換位置時用得到）：
 
 ```
-env_cam_0  d8:3a:dd:xx:xx:xx  -> 192.168.1.100
-env_cam_1  ...                -> 192.168.1.101
+cam0  d8:3a:dd:xx:xx:xx  -> 192.168.1.100
+cam1  ...                -> 192.168.1.101
 ...
 主電腦      xx:xx:... (enp7s0) -> 192.168.1.10
 車          xx:xx:... (Wi-Fi)  -> 192.168.1.50
@@ -356,7 +361,7 @@ env_cam_1  ...                -> 192.168.1.101
 
 #### 步驟 6：在路由器上加保留
 
-DHCP 保留頁面每一筆填：**MAC 位址**、**IP 位址**（有「名稱 / 描述」欄就填 env_cam_0 之類的）。
+DHCP 保留頁面每一筆填：**MAC 位址**、**IP 位址**（有「名稱 / 描述」欄就填 cam0 之類的）。
 總共 10 筆：主電腦、車、8 台樹莓派。存檔（有的路由器要按「套用 / Apply」才生效）。
 
 #### 步驟 7：讓每台機器換成新 IP
@@ -409,7 +414,7 @@ ping -c 3 8.8.8.8                         # 主電腦的外網 (走 Wi-Fi)
 |---|---|---|
 | 第一次安裝（apt 補套件、pip 裝 onnxruntime） | 樹莓派 | **什麼都不用做**：`pis.sh setup` 發現樹莓派連不到外網，會自動借主電腦的網路 |
 | `git pull`、裝 chrony（第 2.3 節） | 車 | `pis.sh net-shell car` 開一個可以上網的 shell，在裡面做 |
-| 其他偶爾要上網的事 | 某台樹莓派 | `pis.sh net-shell env_cam_0` |
+| 其他偶爾要上網的事 | 某台樹莓派 | `pis.sh net-shell cam0` |
 
 **【主電腦】** 車上的例子：
 
@@ -467,7 +472,7 @@ colcon build --symlink-install --packages-select env_cam_car bringup_pkg && sour
 
   ```bash
   # 【主電腦】 (沒有金鑰就先 ssh-keygen -t ed25519)
-  ssh-copy-id pi@192.168.1.100
+  ssh-copy-id pi@192.168.76.10
   ```
 
 * 你的帳號可以 `sudo`（對時要用）。要不要打密碼都可以，差別見第 0.3 節。
@@ -479,9 +484,9 @@ colcon build --symlink-install --packages-select env_cam_car bringup_pkg && sour
 **【主電腦】**（`pis.sh` 透過 ssh 操作樹莓派）：
 
 ```bash
-$S/pis.sh ping                    # env_cam_0 要 OK
-$S/pis.sh setup env_cam_0         # 把 pi/setup/pi_install.sh 送過去跑: 補裝缺的套件、建 ~/env_cam 與 venv
-$S/pis.sh deploy env_cam_0        # 程式 + 共用設定 + 模型 + env_cam.sh + env_cam.conf -> ~/env_cam
+$S/pis.sh ping                    # cam0 要 OK
+$S/pis.sh setup cam0         # 把 pi/setup/pi_install.sh 送過去跑: 補裝缺的套件、建 ~/env_cam 與 venv
+$S/pis.sh deploy cam0        # 程式 + 共用設定 + 模型 + env_cam.sh + env_cam.conf -> ~/env_cam
 ```
 
 `pi_install.sh` 最後會列出相機，**要看得到 imx296**。看不到的話，重插排線（方向、有沒有插到底）。
@@ -504,19 +509,19 @@ $S/pis.sh deploy env_cam_0        # 程式 + 共用設定 + 模型 + env_cam.sh 
 **【主電腦】**
 
 ```bash
-$S/pis.sh start preview env_cam_0    # 先檢查相機沒人用 -> 對時 (等 PTP 對上, 最多 90 s) -> 開相機 + 預覽網頁
-$S/pis.sh status env_cam_0           # 在跑: preview; PTP 的 offset
-$S/pis.sh sync env_cam_0             # offset 要收斂到 ±幾千 ns; 「遠端 - 本機」只用來抓大錯 (例如差 37 s)
+$S/pis.sh start preview cam0    # 先檢查相機沒人用 -> 對時 (等 PTP 對上, 最多 90 s) -> 開相機 + 預覽網頁
+$S/pis.sh status cam0           # 在跑: preview; PTP 的 offset
+$S/pis.sh sync cam0             # offset 要收斂到 ±幾千 ns; 「遠端 - 本機」只用來抓大錯 (例如差 37 s)
 ```
 
-瀏覽器開 `http://192.168.1.100:8080/`，要看得到畫面。
+瀏覽器開 `http://192.168.76.10:8080/`，要看得到畫面。8 台都開了之後可以用 `$S/pis.sh view` 一次看全部（第 5 節）。
 
 sudo 要密碼的話，`pis.sh start` 會失敗並提示你。這時改成：
 
 ```bash
-$S/pis.sh start-tty preview env_cam_0     # 【主電腦】一台一台問密碼
+$S/pis.sh start-tty preview cam0     # 【主電腦】一台一台問密碼
 # 或自己 ssh 進去:
-ssh pi@192.168.1.100
+ssh pi@192.168.76.10
 ~/env_cam/env_cam.sh start preview        # 【樹莓派】
 ```
 
@@ -525,12 +530,13 @@ ssh pi@192.168.1.100
 **【主電腦】**
 
 ```bash
-$S/pis.sh switch detect env_cam_0
-$S/pis.sh logs env_cam_0          # 看「推論 xx ms」, Ctrl-C 離開 (程式繼續跑)
+$S/pis.sh switch detect cam0
+$S/pis.sh logs cam0          # 看「推論 xx ms」, Ctrl-C 離開 (程式繼續跑)
 ```
 
 這時車上的 bridge 還沒開，框送出去沒人收，沒關係。
 `pis.conf` 的 `--fps` 設成「1000 / 推論 ms」再打八折，然後 `$S/pis.sh deploy` + `$S/pis.sh switch detect`。**每台 8–10 Hz 就夠了**。
+現在的 `real_car_v1_320.onnx` 在 cam5 上推論 29 ms，`pis.conf` 已經設 `--fps 20`（2026-12-11 實測）。
 太慢（< 5 Hz）的話，先試著把模型匯出成 NCNN；再不行就要考慮 AI HAT+。
 
 ### 3.5 用完
@@ -538,7 +544,7 @@ $S/pis.sh logs env_cam_0          # 看「推論 xx ms」, Ctrl-C 離開 (程式
 **【主電腦】**
 
 ```bash
-$S/pis.sh stop env_cam_0          # 程式停掉 (相機還給別人), PTP 停掉, 系統的對時服務開回來
+$S/pis.sh stop cam0          # 程式停掉 (相機還給別人), PTP 停掉, 系統的對時服務開回來
 ```
 
 ### 3.6 其他 7 台
@@ -546,7 +552,7 @@ $S/pis.sh stop env_cam_0          # 程式停掉 (相機還給別人), PTP 停�
 **【主電腦】**
 
 ```bash
-for n in env_cam_1 env_cam_2 env_cam_3 env_cam_4 env_cam_5 env_cam_6 env_cam_7; do $S/pis.sh setup $n; done
+for n in cam1 cam2 cam3 cam4 cam5 cam6 cam7; do $S/pis.sh setup $n; done
 $S/pis.sh deploy
 $S/pis.sh start preview           # 8 台同時; 每台等 PTP 對上
 $S/pis.sh status
@@ -558,13 +564,17 @@ $S/pis.sh status
 
 先決定光圈和對焦，再校正。**之後不能再轉鏡頭**，轉了就要重做內參和外參。
 
+> **相機倒裝在天花板（畫面上下顛倒）的話：先在 `pis.conf` 的 `PI_EXTRA_ARGS` 加 `--rotate 180`，`deploy` 之後才拍內參照片。**
+> 樹莓派一拿到影像就轉 180 度，之後的預覽、存照、錄影、ROI、YOLO 全部用轉正的畫面，所以 YOLO 不用重新訓練，外參也可以照樣用 Isaac 的範本當初始值。
+> 如果內參已經在沒轉的照片上校正過：fx、fy、k1–k4 不變，改成 `cx = 1456 − cx`、`cy = 1088 − cy` 就好（不用重拍）。
+
 **【主電腦】** 開預覽：
 
 ```bash
-$S/pis.sh start preview env_cam_0       # 已經在跑的話用 switch preview
+$S/pis.sh start preview cam0       # 已經在跑的話用 switch preview
 ```
 
-**【樹莓派的預覽網頁】** `http://192.168.1.100:8080/`
+**【樹莓派的預覽網頁】** `http://192.168.76.10:8080/`（cam1 是 .11，依此類推）
 
 1. 光圈轉到中間（f/2.8–f/4）。
 2. 對焦：對著約 3 m 外的東西，轉對焦環讓左上角的 `focus` 數字最大。2.8 mm 鏡頭的景深很深，對在 3 m 時從 0.5 m 到無限遠都清楚。
@@ -575,18 +585,18 @@ $S/pis.sh start preview env_cam_0       # 已經在跑的話用 switch preview
 **【主電腦】** 照片也存在樹莓派上，拉回來、校正、寫進 `config/env_cameras_real.yaml`：
 
 ```bash
-$S/pis.sh fetch-snaps car_run_data/env_cam/intrinsics env_cam_0
-$T/run.sh calib_intrinsics.py --name env_cam_0 --board 9x6 --square 0.040 \
-    car_run_data/env_cam/intrinsics/env_cam_0 --write
-$S/pis.sh clear-snaps env_cam_0
-$S/pis.sh stop env_cam_0                 # 這台今天不用了就停掉
+$S/pis.sh fetch-snaps car_run_data/env_cam/intrinsics cam0
+$T/run.sh calib_intrinsics.py --name cam0 --board 9x6 --square 0.040 \
+    car_run_data/env_cam/intrinsics/cam0 --write
+$S/pis.sh clear-snaps cam0
+$S/pis.sh stop cam0                 # 這台今天不用了就停掉
 ```
 
 **合格標準**：
 
 * 重投影 RMS < 0.5 px
 * 「畫面 4x4 區塊」那張表全是 `#`
-* `env_cam_0_undistorted.jpg`（右半邊是去畸變後的畫面）裡的直線是直的
+* `cam0_undistorted.jpg`（右半邊是去畸變後的畫面）裡的直線是直的
 
 8 顆都做完後，把 `src/env_cam/config/env_cameras_real.yaml` commit 起來。
 
@@ -596,7 +606,14 @@ $S/pis.sh stop env_cam_0                 # 這台今天不用了就停掉
 
 1. **位置照 Isaac 的配置**：四個角和四個邊的中點 (±4.73, ±3.19)、(±4.73, 0)、(0, ±3.19)，高 2.75 m，往場地中央斜拍（光軸往下約 17°）。
    實際裝的位置不一樣也沒關係，外參校正會量出真正的位置。
+   **相機倒裝**（鏡頭朝下、畫面上下顛倒）：`pis.conf` 的 `PI_EXTRA_ARGS` 要有 `--rotate 180`，而且要在第 4 節拍內參**之前**就加（見第 4 節開頭）。
 2. 用預覽網頁對準：相鄰相機的畫面要重疊 20–30%，場地的每一個地方至少 2 台看得到。
+   **8 台一起看**：
+   ```bash
+   $S/pis.sh view                       # 預設每格 0.25 倍、2 fps; 對準時想看清楚可以 view 0.5 4
+   xdg-open car_run_data/env_cam/pis_view.html
+   ```
+   每格是那台的即時畫面，點一下開那台的完整預覽頁。畫面方向要跟正著裝時一樣（遠處的牆在上面、靠近相機的地板在下面）；反過來 = 忘了 `--rotate 180`。
 3. 支架鎖死。**相機動了就要重做外參**。
 4. 如果畫面亮度一幀一幀跳（燈管閃爍）：`pis.conf` 改成 `--exposure-us 8333`，然後在**【主電腦】**跑 `$S/pis.sh deploy` 和 `$S/pis.sh switch preview`。
 
@@ -671,7 +688,7 @@ $T/run.sh calib_extrinsics.py --clicks car_run_data/env_cam/clicks \
 
 * 每台重投影 RMS < 2 px
 * 相機位置的 z 大約 2.75 m
-* `car_run_data/env_cam/clicks/env_cam_N_check.jpg` 裡，青色的 0.5 m 格線要貼著地面
+* `car_run_data/env_cam/clicks/camN_check.jpg` 裡，青色的 0.5 m 格線要貼著地面
 
 這個檢查用的是融合同一份 `camera_model.py`，所以這裡對了，車上的融合就一定對得上。
 
@@ -692,9 +709,22 @@ $S/pis.sh stop          # 今天不用了就停掉
 **【主電腦，Isaac】**
 
 1. 開 `kros_car_real.usd`，手臂擺成實體車開車時的姿勢，按 Play 幾秒。
-2. 打開 Physics 的 "Update to USD"，在 Script Editor 跑 `src/car_loc_multicam/scripts/export_from_usd.py`（步驟見 [car_loc_multicam README](src/car_loc_multicam/README.md)「校正 / 換場景時要重做的事」）。
-3. 把 `/tmp/car_loc_multicam_export/car_model.yaml` 複製成 `src/env_cam/config/car_model_real.yaml`，保留檔頭的說明，`points_shift` 先設 0。
-4. `$S/pis.sh deploy` + `$S/pis.sh car-sync`。
+2. **先改匯出腳本的參數**：`src/car_loc_multicam/scripts/export_from_usd.py` 第 41 行的 `SCRIPT_EDITOR_ARGS` 預設帶 `--exclude grap,mesh_3`，會把夾爪和 LiDAR 圓盤排除，這是給 Isaac 的 YOLO 用的。
+   **實體車的 YOLO 框包含夾爪、手臂和車頂黑板子**，所以暫時改成：
+   ```python
+   SCRIPT_EDITOR_ARGS = ['--out', '/tmp/car_loc_multicam_export_real']          # 不排除任何零件
+   # LiDAR 圓盤如果被黑板子擋住、框不含它, 改成: [..., '--exclude', 'mesh_3']
+   ```
+   匯出完改回原本那行（Isaac 的流程還在用）。黑板子必須在 `kros_car_real.usd` 裡，沒有的話外形會比框小。
+3. 打開 Physics 的 "Update to USD"，在 Script Editor 跑 `export_from_usd.py`（步驟見 [car_loc_multicam README](src/car_loc_multicam/README.md)「校正 / 換場景時要重做的事」）。
+4. 把 `/tmp/car_loc_multicam_export_real/car_model.yaml` 複製成 `src/env_cam/config/car_model_real.yaml`，保留檔頭的說明，`points_shift` 先設 0。
+5. `$S/pis.sh deploy` + `$S/pis.sh car-sync`。
+6. （外參做好、錄過一段之後）用實際的框檢查車型對不對：
+   ```bash
+   $T/run.sh python3 src/car_loc_multicam/scripts/fit_car_model.py car_run_data/env_cam/rec_01.jsonl \
+       src/env_cam/config/car_model_real.yaml --cameras src/env_cam/config/env_cameras_real.yaml
+   ```
+   `rec_01.jsonl` 是第 9.1 節 `env_cam_record` 錄的（框的相機名字是 `cam0`…，所以 `--cameras` 一定要給實體的設定檔）。它會印每台每個邊的偏差和建議的 `points_shift` / `edge_bias_px`。
 
 ---
 
@@ -702,8 +732,9 @@ $S/pis.sh stop          # 今天不用了就停掉
 
 `best.onnx` 是用 Isaac 的畫面訓練的，實景**一定要重新訓練**。
 
-> 2026-12-10：已經有第一版實體車模型 `src/env_cam/models/real_car_v1_512.onnx`（用 Roboflow 手動標注、Stretch 512x512 訓練，`pis.conf` 的 `MODEL` 已經指向它），
-> 錄影上偵測率 ~100%（見第 13 節）。這一節的自動標注流程留給之後：模型在某些位置 / 光線認不好時，用它補資料重新訓練。
+> 2026-12-10：已經有第一版實體車模型（用 Roboflow 手動標注、Stretch 512x512 訓練）。2026-12-11 起 `pis.conf` 的 `MODEL` 指向它的 320 版 `src/env_cam/models/real_car_v1_320.onnx`，
+> 錄影上偵測率 ~100%（見第 13 節）。這一節的自動標注流程留給之後：模型在某些位置 / 光線（例如天花板的視角）認不好時，用它補資料重新訓練。
+> 相機倒裝、加了 `--rotate 180` 之後畫面是轉正的，所以**倒裝本身不需要重新訓練**。
 不用手動一張一張框：外參和車型準了之後，把車的 3D 外形用 LiDAR 的位置投影到照片上，就是標注。
 
 ### 9.1 錄（車上 + 樹莓派同時）
@@ -762,14 +793,16 @@ $T/run.sh autolabel.py --frames car_run_data/env_cam/records \
 ```bash
 $T/run.sh make_yolo_dataset.py car_run_data/env_cam/autolabel --out car_run_data/env_cam/yolo_ds
 $T/run.sh yolo detect train model=yolo26n.pt data=car_run_data/env_cam/yolo_ds/data.yaml \
-    imgsz=512 epochs=150 batch=32 scale=0.3 mosaic=0.5 project=car_run_data/env_cam/yolo_runs name=real01
-$T/run.sh yolo export model=car_run_data/env_cam/yolo_runs/real01/weights/best.pt format=onnx imgsz=512
+    imgsz=320 epochs=150 batch=32 scale=0.3 mosaic=0.5 project=car_run_data/env_cam/yolo_runs name=real02
+$T/run.sh yolo export model=car_run_data/env_cam/yolo_runs/real02/weights/best.pt format=onnx imgsz=320 end2end=False
 ```
 
-* 訓練集用的是**跟樹莓派執行時一模一樣的 ROI 縮放**（直接 import 樹莓派的 `roi.py`），車在畫布裡約 28 px。
-* 匯出一定要 `imgsz=512`。
+* 訓練集用的是**跟樹莓派執行時一模一樣的 ROI 縮放**（直接 import 樹莓派的 `roi.py`）。`make_yolo_dataset.py` 的預設值就是 `pis.conf` 的實體參數（畫布 320、`--roi-scale 8`、`--roi-min 320`，車在畫布裡約 40 px）；改了 `pis.conf` 的 ROI 參數或模型大小，這裡要給一樣的值（測試 `test_real_config_names` 會檢查兩邊一致）。
+* 訓練和匯出的 `imgsz` 都是 320，跟畫布一樣大。
+* 匯出要 `end2end=False`（一般輸出，程式自己做 NMS）：320 的 end-to-end 匯出在離線測試偵測率掉到 91–99%，一般輸出是 100%（2026-12-11）。`real_car_v1_320.onnx` 就是這樣匯出的。
+* 想把 Roboflow 的手動標注（`real_car.v1i`）一起用：轉成 `images/` + `labels/` 的資料夾，跟 `autolabel` 一起當 `make_yolo_dataset.py` 的輸入。
 
-部署：`pis.conf` 改成 `MODEL=car_run_data/env_cam/yolo_runs/real01/weights/best.onnx`（模型自己備份一份，`car_run_data` 不在 git 裡），然後 `$S/pis.sh deploy`。
+部署：模型複製到 `src/env_cam/models/real_car_v2_320.onnx`（`car_run_data` 不在 git 裡），`pis.conf` 改成 `MODEL=src/env_cam/models/real_car_v2_320.onnx`，然後 `$S/pis.sh deploy` + `$S/pis.sh switch detect`。
 
 ---
 
@@ -803,7 +836,7 @@ $S/pis.sh start detect          # 已經在跑的話: $S/pis.sh switch detect
 | 在哪 | 正常的樣子 | 不正常時 |
 |---|---|---|
 | 【車上】bridge 每 5 s 的 log | 每台 8–10/s，**年齡 50–200 ms** | 年齡是負的或 > 0.5 s → 對時；「沒收到」→ 第 12 節 |
-| 【主電腦】`$S/pis.sh logs env_cam_N`（樹莓派的輸出） | `roi` 佔大多數，「位置延遲」< 100 ms | 一直「沒收到融合位置」→ bridge 沒開 |
+| 【主電腦】`$S/pis.sh logs camN`（樹莓派的輸出） | `roi` 佔大多數，「位置延遲」< 100 ms | 一直「沒收到融合位置」→ bridge 沒開 |
 | 【車上】融合的 log | 閘門擋掉的框 < 5% | 擋很多：外參、車型或時間有問題 |
 | Foxglove `/fusion_loc/markers` | 綠色視線都交在車上 | 某台一直是紅的 → 那台外參錯了 |
 
@@ -822,7 +855,8 @@ ros2 run env_cam_car env_cam_record --out /s2r/car_run_data/env_cam/static_01.js
 
 ```bash
 $T/run.sh python3 src/car_loc_multicam/scripts/fit_car_model.py \
-    car_run_data/env_cam/static_01.jsonl src/env_cam/config/car_model_real.yaml
+    car_run_data/env_cam/static_01.jsonl src/env_cam/config/car_model_real.yaml \
+    --cameras src/env_cam/config/env_cameras_real.yaml      # 不給會讀 Isaac 的相機 (名字 env_cam_N, 對不上 cam0..)
 ```
 
 它會印每台每個邊的偏差、建議的 `edge_bias_px`，以及多相機反推的位置跟 LiDAR 比（LiDAR 本身有 1–2 cm 的誤差）。
@@ -865,7 +899,7 @@ ros2 launch nav_mpc_pkg nav_mpc.launch.py use_sim_time:=false \
 1. **【主電腦】** 開機。PTP / chrony 是主電腦自己的服務，會自動起來。
 2. **【主電腦】** `$S/pis.sh ping`：8 台都在。
 3. **【主電腦】** `$S/pis.sh start detect`：每台先檢查相機有沒有人用，對時、等 PTP 對上，然後開始。sudo 要密碼的那幾台用 `start-tty`。
-4. **【主電腦】** `$S/pis.sh status`：8 台都在跑 detect，PTP offset 小。
+4. **【主電腦】** `$S/pis.sh status`：8 台都在跑 detect，PTP offset 小。想看畫面：`$S/pis.sh view`，瀏覽器開 `car_run_data/env_cam/pis_view.html`。
 5. **【車上】** 開機 → 進 `s2r_real` 容器 → bridge → 定位 / 導航。
 6. **【車上】** 看 bridge 的 log：8 台都有，年齡 50–200 ms。
 
@@ -878,12 +912,12 @@ ros2 launch nav_mpc_pkg nav_mpc.launch.py use_sim_time:=false \
 不用主電腦的話，也可以每台 ssh 進去手動跑：
 
 ```bash
-ssh pi@192.168.1.100
+ssh pi@192.168.76.10
 ~/env_cam/env_cam.sh start detect      # 開始 (會問 sudo 密碼的話照打)
 ~/env_cam/env_cam.sh status
 exit                                   # 程式繼續跑 (nohup)
 # ... 用完 ...
-ssh -t pi@192.168.1.100 '~/env_cam/env_cam.sh stop'
+ssh -t pi@192.168.76.10 '~/env_cam/env_cam.sh stop'
 ```
 
 ---
@@ -906,6 +940,10 @@ ssh -t pi@192.168.1.100 '~/env_cam/env_cam.sh stop'
 | ptp4l 一直 LISTENING（`env_cam.sh sync`） | 主電腦 / 網路 | 主電腦的 `env-cam-ptp4l-gm` 有沒有開？防火牆（`sudo ufw allow 319:320/udp`）？ |
 | 時鐘差 37 s | 主電腦 + 樹莓派 | 一邊硬體時戳、一邊軟體時戳。換成都用硬體時戳的網卡 |
 | bridge「還沒有任何樹莓派送框過來」 | 樹莓派 → 車 | `pis.conf` 的 BRIDGE IP 對嗎（改了要 deploy + switch）？樹莓派有 `start detect` 嗎？【車上】`sudo tcpdump -n udp port 47800` 看有沒有封包 |
+| bridge「不認得的相機名字」/ `pis.sh deploy` 說名字不在 `env_cameras_real.yaml` 裡 | 設定檔 | `pis.conf` 第一欄跟 yaml 的 `name` 要一樣（`cam0`–`cam7`）。改好後 `deploy` + `switch` |
+| 預覽畫面上下顛倒 | 樹莓派 | 相機倒裝但 `PI_EXTRA_ARGS` 沒有 `--rotate 180`。加上之後**內參要用轉正後的照片重做**，或照第 4 節開頭換算 cx、cy |
+| `pis.sh view` 的格子一直是黑的 /「連不到」 | 主電腦 / 樹莓派 | 那台沒在跑（`pis.sh status`）；主電腦不在 192.168.76.x 網段上（`envcam-lan` 沒接上） |
+| `fit_car_model.py` 什麼都對不上 | 主電腦 | 沒給 `--cameras src/env_cam/config/env_cameras_real.yaml`，讀到 Isaac 的相機（名字 `env_cam_N`） |
 | bridge 年齡 > 0.5 s | 車 / 樹莓派 | 車上 chrony 沒對到主電腦；或樹莓派 YOLO 太慢（降 `--fps`） |
 | 樹莓派一直「沒收到融合位置」 | 車 | bridge 沒開，或融合沒在發 `/fusion_loc/odom` |
 | 偵測率低（車明明在畫面裡） | 樹莓派 | 模型還是 Isaac 的 → 第 9 節；畫面太暗 → 看預覽網頁 |
@@ -950,7 +988,24 @@ ssh -t pi@192.168.1.100 '~/env_cam/env_cam.sh stop'
 | 實體車的 ROI 參數 | 原本的 `--roi-scale 18 --roi-min 512` 是照 Isaac 的車（~28 px）訂的；實體車 92 px × 18 比整張圖還大，等於整張外面補灰，車只剩 ~18 px（中心誤差 p95 7.7 px）。改成 `--roi-scale 8 --roi-min 320`：車約 40 px，中位數 0.9 px、p95 1.6 px（預測偏半台車也一樣）。寫在 `pis.conf` 的 `PI_EXTRA_ARGS`，`pi_main` 的預設值不動（`sim_pis.sh` 還在用） |
 | 程式修改 | `pi_main --imgsz` 預設 0 = 照模型（之前預設 512，換 320 模型會直接報錯）；相機的 `calib.status` 還是 `template_from_isaac` 時 `pi_main` 不做 ROI（不然視窗開在錯的地方，偵測會掉到每秒一次），`env_cam_bridge` 會警告融合用的外參是假的 |
 
+### 2026-12-15 重新全部測過（docker；樹莓派這天連不到，沒有實機）
+
+| 項目 | 結果 |
+|---|---|
+| 離線測試 `src/env_cam/test/test_env_cam_real.py`（14 項，新增 `test_real_config_names`、`test_bridge_udp_real_names`） | 全部通過 |
+| 實體設定的一致性（`test_real_config_names`） | `env_cameras_real.yaml` 是 `cam0`–`cam7`，位置和角度跟 Isaac 的 `env_cam_0`–`7` 一樣，topic 都是 `/env_cam_i/car_bbox`；`pis.conf` 的名字都在 yaml 裡；`make_yolo_dataset.py` 的預設 ROI 參數 = `pis.conf` 的 |
+| **整條流程**（實體名字）：錄好的行車影片當 `cam0` → `pi_main --rotate 180`（`real_car_v1_320.onnx`、`--roi-scale 8 --roi-min 320`、15 fps、同時錄影 + 開預覽）→ UDP → bridge（讀 `env_cameras_real.yaml`）→ `/env_cam_0/car_bbox` | 送出 150 則、topic 收到 150 則、150 則都有框、`frame_id` = `cam0`；bridge 顯示 `cam0: 15.0/s 偵測 100%`；錄了 19 張 `cam0_<秒>_<奈秒>.jpg`；總覽用的串流（0.25 倍）是 364×272；`status.json` 允許跨網域 |
+| `--rotate 180` | 合成影像：存下來的照片確實轉了 180 度；主電腦上 `cv2.flip` 每幀 0.09 ms（numpy 反向切片要 4.3 ms，所以用 OpenCV）。320 模型在轉過的行車影片上也是 100% 偵測（只測了前 40 幀） |
+| 預覽多人共用壓縮 | 3 個總覽格 + 1 個完整頁同時看：壓了 15 次 JPEG（不共用要 24 次）；大小、fps 照參數。每幀成本（主電腦）：總覽格 1.4 ms、完整頁（含對焦值）2.9 ms |
+| `pis.sh view` | 產生 8 格的 `pis_view.html`，每格指向 `http://192.168.76.1x:8080/stream.mjpg?scale=0.25&fps=2&focus=0` |
+| `pis.sh deploy` 的名字檢查 | 名字不在 yaml 裡 → 停下來並列出 yaml 裡有的名字；名字對 → 通過，繼續 ssh |
+| 車上的 package 在 Jazzy（`kros-car-new:mpc`）編譯 | 通過；`env_cam_bridge` / `env_cam_capture_pose` / `env_cam_record` + `bridge.launch.py` 都在 |
+| 所有 shell 腳本 `bash -n` | 通過（`pis.sh`、`main_pc_time.sh`、`run.sh`、`sim_pis.sh`、`env_cam.sh`、`pi_install.sh`、`car_time.sh`） |
+| `fit_car_model.py --help`、`make_yolo_dataset.py --help` 在 `run.sh` 的容器裡 | 跑得起來；訓練集預設 320 / 8 / 320 |
+
 ### 沒驗證（拿到設備才能確定）
+
+* **2026-12-15 的修改都還沒在實機上跑**：`--rotate 180` 在 Pi 5 上的耗時（估計 1–2 ms/幀）、8 台同時開總覽頁時 YOLO 的推論時間有沒有變（估計總覽格佔不到一個核心的 2%）。
 
 * 第 2.1 節的路由器設定是通用步驟，**沒有在你的路由器上做過**，選單名稱可能不一樣；`envcam-lan` 的 nmcli 指令也還沒在主電腦上實際跑（會改網路設定，留給你做）。
 * ~~Pi 5 CPU 跑 YOLO26n（512）的速度~~：2026-12-10 實測 72–75 ms；2026-12-11 改 320 是 29 ms（見上表）。
@@ -963,3 +1018,42 @@ ssh -t pi@192.168.1.100 '~/env_cam/env_cam.sh stop'
 * 相機被佔用的檢查：看別的使用者的程序需要 sudo；不能 sudo 時可能看不到，那時程式本身開相機會失敗（`pis.sh logs` 看得到）。
 * Isaac 上的整條演練（第 1.2 節）我沒有跑。
 * 自動標注的準度取決於 LiDAR 定位（1–2 cm）和兩邊的對時，review 那一步不能省。
+
+---
+
+## 14. 2026-12-15 改了什麼
+
+### 程式
+
+| 檔案 | 修改 |
+|---|---|
+| `src/env_cam/config/env_cameras_real.yaml` | 相機名字 `env_cam_0`–`7` → **`cam0`–`cam7`**（= `pis.conf` 的名字，位置跟 Isaac 一一對應），每台加 `detection_topic: /env_cam_i/car_bbox`（topic 跟 Isaac 一樣，融合、`calibrate_env_pkg`、`record_bbox.py` 都不用改）。內外參還是 Isaac 的範本 |
+| `src/env_cam/pi/env_cam_pi/pi_main.py` | 新增 `--rotate 0\|180`：相機倒裝時拿到影像就轉 180 度（`cv2.flip`），預覽、存照、錄影、ROI、YOLO 全部用轉正的畫面 |
+| `src/env_cam/pi/env_cam_pi/preview.py` | 串流可以帶參數 `/stream.mjpg?scale=&fps=&focus=0`；同一種串流每幀只壓一次 JPEG（多人看不會加倍）；`status.json` 允許跨網域讀取 |
+| `src/env_cam/main_pc/tools/pis_view.py`（新） | 產生 8 格總覽網頁 |
+| `src/env_cam/main_pc/setup/pis.sh` | 新增 `view [scale [fps]]`；`deploy` 先檢查名字都在 `env_cameras_real.yaml` 裡（`PIS_FORCE=1` 硬部署）；`snap` 可以指定名字 |
+| `src/env_cam/main_pc/tools/make_yolo_dataset.py` | 預設值從 Isaac 的（畫布 512、ROI 18 / 512）改成實體的（**320、8 / 320**），跟 `pis.conf` 一致；抽出 `build_parser()` 給測試用 |
+| `src/env_cam/test/test_env_cam_real.py` | 新增 `test_real_config_names`（名字、topic、`pis.conf`、訓練集預設值一致）、`test_bridge_udp_real_names`（`cam5` → `/env_cam_5/car_bbox`）；Isaac 的訓練集測試改成明確給 Isaac 的參數。共 14 項 |
+| 程式註解、`udp_protocol.py`（兩份一起改，仍然相同）、`record_node.py`、`calib_intrinsics.py`、`click_markers.py`、`autolabel.py`、`envcam_yaml.py`、`run.sh`、`sources.py`、`env_cam.sh`、`pi_install.sh` | 範例裡的實體相機名字 `env_cam_0` → `cam0`（只改說明文字，沒改行為） |
+| `src/env_cam/README.md`、`pi/README.md`、`car/README.md`、`main_pc/README.md` | 重寫：從零到跑起來的順序、相機名字與位置對照、`config/` 和 `models/` 說明、每支程式的用法與全部參數、測試怎麼跑 |
+
+`pis.conf` 沒有改（名字 `cam0`–`cam7` 和 192.168.76.x 是你改的）。
+
+### 這份報告
+
+| 章節 | 修改 |
+|---|---|
+| 開頭 | 加 2026-12-15 更新說明 |
+| §0.3–0.6 | ROI 的描述改成實體車的參數（320、× 8、車約 40 px）；`--rotate 180`；預覽串流參數；bridge 的 topic / `frame_id`；主電腦多了 `pis.sh view`；相機名字約定（`cam0`–`cam7` ↔ `env_cam_0`–`7`） |
+| §1.4 | 註明實際用的 IP 是 192.168.76.x（車 .111、主電腦 .100），第 2 節的 192.168.1.x 是範例 |
+| §3、§4、§11 | 指令範例的名字改成 `cam0`，IP 改成 192.168.76.10；§3.4 註明現在 320 模型 `--fps 20` |
+| §4 開頭 | 相機倒裝：先加 `--rotate 180` 再拍內參；已經用沒轉的照片做好的換算方法 |
+| §5 | 倒裝的提醒；用 `pis.sh view` 對準 8 台 |
+| §8 | `export_from_usd.py` 在 Script Editor 預設排除夾爪，實體車要暫時改 `SCRIPT_EDITOR_ARGS`；加用 `fit_car_model.py`（帶 `--cameras`）檢查車型 |
+| §9 開頭 | 現在的模型是 `real_car_v1_320.onnx`；倒裝不用重新訓練 |
+| §9.3 | 訓練與匯出改成 `imgsz=320`、匯出 `end2end=False`；訓練集預設值 = `pis.conf`；新模型放 `src/env_cam/models/`；Roboflow 標注怎麼一起用 |
+| §10.3 | `fit_car_model.py` 加 `--cameras src/env_cam/config/env_cameras_real.yaml` |
+| §12 | 新增 4 種狀況：名字對不上、畫面上下顛倒、總覽頁連不到、`fit_car_model.py` 對不上 |
+| §13 | 新增「2026-12-15 重新全部測過」；沒驗證的清單加上這次的修改 |
+| §14 | 這一節 |
+

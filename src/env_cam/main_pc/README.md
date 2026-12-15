@@ -1,7 +1,7 @@
 # env_cam/main_pc — 【主電腦】的腳本與校正工具（不是 ROS package）
 
 主電腦在**執行時**只做一件事：當時間基準（PTP 給樹莓派、chrony 給車）。
-其他都是**架設時**用的：管理 8 台樹莓派、校正、訓練 YOLO。
+其他都是**架設時**用的：管理 8 台樹莓派、看畫面、校正、訓練 YOLO。
 
 ## 主電腦在做什麼
 
@@ -9,33 +9,251 @@
 |---|---|---|
 | 一直（開機自動） | PTP 主時鐘 → 8 台樹莓派；chrony server → 車 | `setup/main_pc_time.sh` 裝好的 systemd 服務 |
 | 每次用 / 架設 | 一次操作 8 台樹莓派（透過 ssh）：安裝、部署、**start / switch / stop**、看狀態、檢查對時、收照片 | `setup/pis.sh`（設定在 `setup/pis.conf`） |
-| 校正 | 棋盤格 → 內參；點地上的標記點 → 外參；標記點對到 LiDAR 地圖 | `tools/calib_intrinsics.py`、`tools/click_markers.py`、`tools/calib_extrinsics.py`、`tools/markers_to_map.py` |
-| 訓練 YOLO | 錄下來的照片 + LiDAR 位置 → 自動標注 → 訓練集 → 訓練 | `tools/autolabel.py`、`tools/make_yolo_dataset.py`、`tools/run.sh yolo ...` |
+| 跑的時候 | 8 台的畫面一起看（瀏覽器，直接連樹莓派，不經過車） | `setup/pis.sh view` → `tools/pis_view.py` |
+| 校正 | 棋盤格 → 內參；捲尺 + 車量標記點 → 地圖座標；點照片上的標記點 → 外參 | `tools/calib_intrinsics.py`、`tools/markers_to_map.py`、`tools/click_markers.py`、`tools/calib_extrinsics.py` |
+| 訓練 YOLO | 錄下來的照片 + LiDAR 位置 → 自動標注 → 訓練集 → 訓練 → 匯出 | `tools/autolabel.py`、`tools/make_yolo_dataset.py`、`tools/run.sh yolo ...` |
 | 設備到之前 | 在 Isaac 上演練：8 個假樹莓派 + bridge | `tools/sim_pis.sh` |
 
 校正的結果寫進 `src/env_cam/config/`，再用 `pis.sh deploy`（→ 樹莓派）和 `pis.sh car-sync`（→ 車）送出去。
 
-## 怎麼執行
-
-在 repo 根目錄：
+下面的指令都在 **repo 根目錄**執行，並用這兩個縮寫（跟報告一樣）：
 
 ```bash
-src/env_cam/main_pc/setup/pis.sh help
-src/env_cam/main_pc/tools/run.sh calib_intrinsics.py --help      # tools 透過 docker (主電腦的 Python 沒有 OpenCV)
-python3 src/env_cam/main_pc/tools/click_markers.py ...           # 這支只要 numpy + PyYAML, 直接跑
+S=src/env_cam/main_pc/setup
+T=src/env_cam/main_pc/tools
 ```
+
+## `setup/pis.conf`：設定
+
+| 項目 | 現在的值 | 說明 |
+|---|---|---|
+| `cam0 192.168.76.10` … `cam7 192.168.76.17` | | 每行 `名字 IP [帳號]`。名字 = 相機位置（= `config/env_cameras_real.yaml` 的 name），見 [../README.md](../README.md) |
+| `PI_USER` | `pi` | 樹莓派的帳號（每行第三欄可以個別指定） |
+| `BRIDGE` / `CAR_USER` / `CAR_REPO` | `192.168.76.111` / `kros` / `/home/kros/sim2real2sim` | 車的 IP（樹莓派把框送到這裡）、帳號、車上 repo 的位置（`car-sync` 用） |
+| `MAIN_PC` | `192.168.76.100` | 主電腦（PTP / chrony 的基準） |
+| `PI_IFACE` | `eth0` | 樹莓派接交換器的網卡（PTP 用） |
+| `PI_EXTRA_ARGS` | `--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320` | 每台 `pi_main` 都加的參數，全部參數見 [../pi/README.md](../pi/README.md)。相機倒裝後加 `--rotate 180` |
+| `MODEL` | `src/env_cam/models/real_car_v1_320.onnx` | 部署到樹莓派的 YOLO 模型 |
+
+改了之後要 `$S/pis.sh deploy` + `$S/pis.sh switch <模式>` 才會生效。
+
+## `setup/pis.sh`：一次操作 8 台樹莓派
+
+沒給名字 = `pis.conf` 裡全部；給名字（例如 `cam0 cam3`）只做那幾台。
+
+| 指令 | 說明 |
+|---|---|
+| `ping` | 哪幾台連得到 |
+| `setup [名字...]` | 第一次：把 `pi/setup/pi_install.sh` 送過去跑（只裝到 `~/env_cam`，不改系統設定）。樹莓派沒外網的話，自動用 ssh 通道借主電腦的網路 |
+| `deploy [名字...]` | 程式（`pi/`）+ 共用設定（`config/`）+ 模型 + `env_cam.sh` + `env_cam.conf` → `~/env_cam`。**先檢查名字都在 `env_cameras_real.yaml` 裡**，不一致就停（`PIS_FORCE=1` 硬部署）。正在跑的要 `switch` 一次才會用新的 |
+| `start <模式> [名字...]` | 模式 `preview`（只開相機 + 預覽）、`detect`（平常）、`record`（detect + 存照片）。每台等 PTP 對上（最多 90 s），8 台同時進行 |
+| `start-tty <模式> [名字...]` | sudo 要密碼的那幾台：一台一台問密碼 |
+| `switch <模式> [名字...]` | 換模式（PTP 不斷） |
+| `stop [名字...]` / `stop-tty` | 全部停掉，相機與系統對時服務還原。**用完一定要做**（樹莓派是共用的） |
+| `status [名字...]` | 在跑嗎、什麼模式、PTP offset、最新狀態 |
+| `logs 名字` | 看那台 `pi_main` 的輸出（Ctrl-C 離開，程式繼續跑） |
+| `sync [名字...]` | PTP offset + 每台跟主電腦的時鐘差（只抓 > 0.5 s 的大錯）+ 車上的 chrony |
+| `view [scale [fps]]` | 產生 8 格總覽網頁 `car_run_data/env_cam/pis_view.html`（預設 0.25 倍、2 fps），見下面 |
+| `snap [資料夾 [名字...]]` | 每台存一張全解析度 PNG 下載回來（外參用；要在跑的狀態）。預設 `car_run_data/env_cam/snaps` |
+| `fetch-snaps [資料夾 [名字...]]` / `clear-snaps` | 預覽網頁存的照片（內參棋盤格）拉回來，每台一個子資料夾 / 清掉樹莓派上的 |
+| `fetch-records [資料夾]` / `clear-records` | 錄的 JPEG 拉回來（預設 `car_run_data/env_cam/records`）/ 清掉樹莓派上的 |
+| `car-sync` | `config/` 送到車上的 repo（或在車上 `git pull`） |
+| `run '指令' [名字...]` | 每台都跑一個指令，例如 `$S/pis.sh run 'vcgencmd measure_temp'` |
+| `ssh 名字` | ssh 進去 |
+| `net-shell 名字\|car` | 開一個「可以上網」的 shell（借主電腦的網路）：車上 `git pull`、`apt` 用。`sudo` 要加 `-E` 才會帶著 proxy |
+
+環境變數：`PIS_CONF=其他設定檔`、`PIS_SSH_OPTS="-i 金鑰"`、`PIS_FORCE=1`。
+
+## 8 台一起看：`pis.sh view`
+
+```bash
+$S/pis.sh start preview            # 任何模式都有預覽; 已經在跑就不用
+$S/pis.sh view                     # 或 view 0.5 4 (大一點、快一點)
+xdg-open car_run_data/env_cam/pis_view.html
+```
+
+每格是那台的即時畫面（黃 = ROI、藍 = 預測框、綠 = YOLO），下面是 fps、模式、推論時間、框數、曝光、增益、有沒有收到融合位置。點畫面開那台的完整預覽頁（對焦用）。沒在跑的那台每 3 秒重試。
+主電腦要在樹莓派的網段上（192.168.76.x）。對 YOLO 的影響見 [../README.md](../README.md)「看畫面時對 YOLO 的影響」。
+
+## 校正與訓練工具（`tools/`）
+
+主電腦本身的 Python 沒有 OpenCV，所以用 `$T/run.sh` 在 docker 裡跑（`registry.../sim2real2sim:v3`，有 GPU 就用）：
+
+```bash
+$T/run.sh <tools 裡的 .py> 參數...     # 例如 $T/run.sh calib_intrinsics.py --help
+$T/run.sh yolo ...                     # ultralytics 的 yolo 指令
+$T/run.sh python3 任意.py ...          # 容器裡的 python
+```
+
+`run.sh` 要在 repo 裡面執行（整個 repo 掛在容器的 `/repo`，相對路徑照常用）。環境變數：`ENV_CAM_TOOLS_IMAGE` 換 image；`ENV_CAM_TOOLS_MOUNTS="/data/x"` 把 repo 外的資料夾用同樣的路徑掛進去。
+
+每一步的完整操作、要看的數字和合格標準在報告 `report_env_camera_setup_2026-12-02.md`，這裡列指令和參數。
+
+### 1. 內參：`calib_intrinsics.py`（報告第 4 節，裝上天花板之前）
+
+```bash
+$S/pis.sh start preview cam0                          # 預覽網頁對焦、按「存一張全解析度 PNG」拍 20–30 張棋盤格
+$S/pis.sh fetch-snaps car_run_data/env_cam/intrinsics cam0
+$T/run.sh calib_intrinsics.py --name cam0 --board 9x6 --square 0.040 car_run_data/env_cam/intrinsics/cam0 --write
+$S/pis.sh clear-snaps cam0
+```
+
+| 參數 | 說明 |
+|---|---|
+| `images` | 影像檔或資料夾 |
+| `--name` | 相機名字（`cam0`…），寫進 yaml 的哪一台 |
+| `--board` | 棋盤格的**內角點**數（格子數 − 1），例如 10×7 格給 `9x6` |
+| `--square` | 一格邊長（m） |
+| `--cameras` | 要寫的 yaml，預設 `config/env_cameras_real.yaml` |
+| `--write` | 寫進去（不給就只印結果） |
+| `--out-dir` | 去畸變預覽圖存哪（預設 = 照片的資料夾） |
+
+輸出魚眼 k1–k4 模型（`camera_model.py` 只支援針孔與魚眼），cx、cy 會 +0.5（連續像素慣例）。合格：重投影 RMS < 0.5 px、「4x4 區塊」表全是 `#`、`cam0_undistorted.jpg` 裡直線是直的。
+**倒裝的相機要先加 `--rotate 180` 再拍。**
+
+### 2. 標記點 → 地圖座標：`markers_to_map.py`（報告第 6 節）
+
+1. 地上貼標記點、用捲尺量，寫成 `car_run_data/env_cam/markers_tape.csv`（格式 `id,x,y[,z]`，見 `config/markers_tape_example.csv`）。每台畫面裡至少 8 個點。
+2. 車停在 4 個以上的點上，車上用 `env_cam_capture_pose` 量地圖位置（見 [../car/README.md](../car/README.md)），把 `markers_car.csv` 複製回來。
+3. 轉換：
+
+```bash
+$T/run.sh markers_to_map.py --tape car_run_data/env_cam/markers_tape.csv \
+    --car car_run_data/env_cam/markers_car.csv -o car_run_data/env_cam/markers_map.csv
+```
+
+| 參數 | 說明 |
+|---|---|
+| `--tape` | 捲尺座標的標記點 CSV；省略 = 直接把 `--car` 的點當標記點（每個點都要停過車） |
+| `--car` | `env_cam_capture_pose` 的輸出（至少 2 點，建議 4 點以上、分散四角） |
+| `-o` / `--out` | 輸出：地圖座標的標記點 CSV |
+
+合格：每點殘差 < 2 cm、最佳比例偏離 1 不超過 0.3%、「車頭 − 旋轉」每點差不多。
+
+### 3. 外參：`click_markers.py` + `calib_extrinsics.py`（報告第 7 節，裝好之後）
+
+```bash
+$S/pis.sh snap car_run_data/env_cam/extrinsics                 # 場地上不要有人和車
+python3 $T/click_markers.py car_run_data/env_cam/extrinsics/*.png --out car_run_data/env_cam/clicks \
+    --markers car_run_data/env_cam/markers_map.csv              # 瀏覽器開 http://localhost:8765/
+$T/run.sh calib_extrinsics.py --clicks car_run_data/env_cam/clicks \
+    --markers car_run_data/env_cam/markers_map.csv --write
+$S/pis.sh deploy && $S/pis.sh car-sync
+```
+
+`click_markers.py`（只要 numpy + PyYAML，可以不用 docker）：左鍵點標記點中心 → 輸入編號；點在已標過的點上 = 改編號（清空 = 刪掉）；滾輪縮放；每點一下自動存檔。
+
+| 參數 | 說明 |
+|---|---|
+| `images` | 照片（檔名 `cam0_<秒>_<奈秒>.png` 時相機名字從檔名來） |
+| `--out` | 存 `<相機>.json` 的資料夾，預設 `car_run_data/env_cam/clicks` |
+| `--cam` | 只有一張、檔名不是 `camN_...` 時指定相機 |
+| `--markers` | 標記點 CSV：給了就用目前的外參把每個點的預測位置畫成灰點，幫你認編號 |
+| `--cameras` | 畫預測點用的 yaml（給了 `--markers` 時預設 `config/env_cameras_real.yaml`） |
+| `--port` | 網頁的 port，預設 8765 |
+
+`calib_extrinsics.py`：
+
+| 參數 | 說明 |
+|---|---|
+| `--clicks` | `click_markers.py` 的資料夾（或一個 json） |
+| `--markers` | 地圖座標的標記點 CSV |
+| `--cameras` | 要寫的 yaml，預設 `config/env_cameras_real.yaml`（內參要先做好） |
+| `--names` | 只做這幾台（逗號分隔） |
+| `--ransac-px` | RANSAC 門檻（px），預設 8，擋掉點錯的 |
+| `--min-points` | 至少幾個點，預設 6 |
+| `--write` | 寫進去 |
+
+合格：每台重投影 RMS < 2 px、相機高度約 2.75 m、`clicks/camN_check.jpg` 的青色 0.5 m 格線貼著地面。
+
+### 4. 錄 → 自動標注：`autolabel.py`（報告第 9.1–9.2 節）
+
+車上開不含相機的定位 + bridge + `env_cam_record`，主電腦 `$S/pis.sh start record`，遙控車開遍場地 10–15 分鐘，然後：
+
+```bash
+$S/pis.sh stop && $S/pis.sh fetch-records car_run_data/env_cam/records
+# 車上的 rec_01.jsonl 複製到 car_run_data/env_cam/
+$T/run.sh autolabel.py --frames car_run_data/env_cam/records \
+    --poses car_run_data/env_cam/rec_01.jsonl --out car_run_data/env_cam/autolabel
+```
+
+| 參數 | 預設 | 說明 |
+|---|---|---|
+| `--frames` | （必填） | 樹莓派錄的 JPEG 資料夾（可以多個） |
+| `--poses` | （必填） | `env_cam_record` 的 jsonl（可以多個） |
+| `--pose-key` | gt | 用 jsonl 裡哪一種位姿 |
+| `--cameras` / `--car-model` | `config/` 的實體檔 | 外參與車型 |
+| `--out` | （必填） | 輸出 `images/`、`labels/`（YOLO 格式）、`review/`（疊圖）、`index.csv` |
+| `--max-gap` | 0.1 | 照片前後最近的位姿超過這麼久（s）就不標 |
+| `--time-offset` | 0 | 加在照片時戳上（s），兩邊時鐘有固定差時用 |
+| `--min-visible` | 0.4 | 框在畫面內的比例低於這個就不用這張 |
+| `--neg-keep` | 0.3 | 沒有車的照片留多少比例當負樣本 |
+| `--review-every` | 20 | 每幾張正樣本存一張疊圖 |
+| `--copy` | | 複製照片（預設用 hard link） |
+
+**一定要翻 `autolabel/review/`**：框要貼著車。整批往同一邊偏 = 外參或時間差（`--time-offset`）；個別歪掉的，到 `labels/` 刪掉那張的 `.txt`。「沒有位姿」很多 = 照片和車上的時鐘對不起來。
+
+### 5. 訓練集 → 訓練 → 匯出：`make_yolo_dataset.py`（報告第 9.3 節）
+
+```bash
+$T/run.sh make_yolo_dataset.py car_run_data/env_cam/autolabel --out car_run_data/env_cam/yolo_ds
+$T/run.sh yolo detect train model=yolo26n.pt data=car_run_data/env_cam/yolo_ds/data.yaml \
+    imgsz=320 epochs=150 batch=32 scale=0.3 mosaic=0.5 project=car_run_data/env_cam/yolo_runs name=real02
+$T/run.sh yolo export model=car_run_data/env_cam/yolo_runs/real02/weights/best.pt format=onnx imgsz=320 end2end=False
+cp car_run_data/env_cam/yolo_runs/real02/weights/best.onnx src/env_cam/models/real_car_v2_320.onnx
+# pis.conf: MODEL=src/env_cam/models/real_car_v2_320.onnx, 然後 $S/pis.sh deploy && $S/pis.sh switch detect
+```
+
+訓練集用**跟樹莓派執行時一模一樣的 ROI 畫布**（import 樹莓派的 `roi.py`）。預設值 = `pis.conf` 的實體參數；改了那邊的 ROI 參數或模型大小，這裡要給一樣的值（測試會檢查兩邊一致）。匯出要 `end2end=False`（320 的 end-to-end 匯出偵測率會掉）。
+
+| 參數 | 預設 | 說明 |
+|---|---|---|
+| `inputs` | | 有 `images/` + `labels/` 的資料夾（autolabel 的輸出，或任何 YOLO 格式的標注），可以多個 |
+| `--out` | （必填） | 輸出 `train/`、`val/`、`data.yaml` |
+| `--imgsz` | 320 | 畫布大小 = 模型輸入（Isaac 512） |
+| `--roi-scale` / `--roi-min` | 8 / 320 | 跟 `pis.conf` 一樣（Isaac 18 / 512） |
+| `--canvases` | 3 | 每張有車的照片做幾張 ROI 畫布（視窗大小、中心隨機偏，模擬預測不準） |
+| `--full` | 1 | 每張再放幾張整張的（預測還沒有時跑整張） |
+| `--neg-canvases` | 1 | 沒有車的照片做幾張隨機畫布 |
+| `--jitter` / `--scale-jitter` | 0.15 / 0.25 | 視窗中心偏移（倍邊長）/ 視窗大小倍率的範圍 1± |
+| `--min-visible` | 0.5 | 車在畫布裡被切掉太多就丟掉 |
+| `--val-frac` / `--block` | 0.15 / 30 | 驗證集比例；照時間切，每台每 30 s 一整塊分 |
+
+### 6. Isaac 演練：`sim_pis.sh`（報告第 1.2 節）
+
+在 ros2_node 容器裡，Isaac 開著有 8 台相機的 stage（例如 `kros_car_new.usd`）並按了 Play：
+
+```bash
+colcon build --symlink-install --packages-select env_cam_car bringup_pkg && source install/setup.bash
+src/env_cam/main_pc/tools/sim_pis.sh                                 # 8 個假樹莓派 + bridge, Ctrl-C 全關
+ros2 launch bringup_pkg collect_all.launch.py detector:=false         # 另一個 terminal
+```
+
+用的是 Isaac 的相機設定（名字 `env_cam_0`…）、車型和模型，跟實體一樣的 ROI / YOLO / UDP / bridge 程式。預覽網頁 `http://localhost:8080`–`8087`。
+環境變數：`N`（台數，預設 8）、`FPS`（15）、`BACKEND`（auto）、`ODOM`（`/fusion_loc/odom`）、`USE_SIM_TIME`（true）、`CAMS` / `CAR` / `MODEL`（換設定檔、車型、模型）。
+
+### 7. 對時：`setup/main_pc_time.sh`（一次性，報告第 2.3 節）
+
+```bash
+sudo bash src/env_cam/main_pc/setup/main_pc_time.sh enp7s0 192.168.76.0/24     # 接交換器的網卡, 區網網段
+```
+
+裝 PTP grandmaster（`ptp4l`）+ chrony server（給車），開機自動跑。網卡沒有 PTP 硬體時戳（現在的 RTL8125 沒有）會用軟體時戳，約 10–50 µs，這個用途夠用。
+
+## 檔案
 
 | 檔案 | 做什麼 |
 |---|---|
 | `setup/main_pc_time.sh` | 一次性設定 PTP grandmaster + chrony server |
-| `setup/pis.sh`, `setup/pis.conf` | 8 台樹莓派的 IP（和帳號）、車的 IP、模型路徑；`ping / setup / deploy / start / switch / stop / status / logs / sync / snap / fetch-snaps / fetch-records / car-sync / net-shell`。樹莓派是共用的，用完一定要 `pis.sh stop` |
+| `setup/pis.sh`, `setup/pis.conf` | 一次操作 8 台樹莓派（見上面） |
+| `tools/pis_view.py` | `pis.sh view` 產生的 8 格總覽網頁 |
 | `tools/calib_intrinsics.py` | 棋盤格 → `fx fy cx cy fisheye_k` |
-| `tools/click_markers.py` | 瀏覽器裡點每張照片上的標記點 |
 | `tools/markers_to_map.py` | 捲尺量的標記點座標 → LiDAR 地圖座標 |
+| `tools/click_markers.py` | 瀏覽器裡點每張照片上的標記點 |
 | `tools/calib_extrinsics.py` | 標記點 → `rvec tvec`，用融合同一份 `camera_model.py` 檢查 |
 | `tools/autolabel.py` | LiDAR 位置 + 外參 + 車型 → YOLO 標注 |
-| `tools/make_yolo_dataset.py` | 照樹莓派執行時的 ROI 縮放做訓練集（import 樹莓派的 `roi.py`，保證一樣） |
+| `tools/make_yolo_dataset.py` | 照樹莓派執行時的 ROI 縮放做訓練集 |
 | `tools/run.sh` | 用 sim2real2sim 的 docker image 跑上面的工具，或 `yolo` 訓練 |
 | `tools/sim_pis.sh` | Isaac 演練 |
-| `tools/net_proxy.py` | 區網沒外網時，讓樹莓派 / 車借主電腦的網路（`pis.sh setup` 自動用；`pis.sh net-shell car` 手動用），只透過 ssh 通道、不留設定 |
-| `tools/envcam_yaml.py`, `tools/markers_io.py` | 讀寫設定檔 / 標記點 CSV 的共用小模組 |
+| `tools/net_proxy.py` | 區網沒外網時，讓樹莓派 / 車借主電腦的網路（`pis.sh setup` / `net-shell` 自動開，只聽 127.0.0.1、只透過 ssh 通道、不留設定）。手動：`python3 net_proxy.py --port 47880` |
+| `tools/envcam_yaml.py`, `tools/markers_io.py` | 讀寫設定檔 / 標記點 CSV 的共用小模組（寫 yaml 時整個檔案重新產生，註解只留檔頭） |

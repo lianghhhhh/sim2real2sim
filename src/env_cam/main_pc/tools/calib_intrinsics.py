@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """相機內參校正 (棋盤格) -> env_cameras_real.yaml 的 fx fy cx cy fisheye_k。
 
-    python3 tools/calib_intrinsics.py --name env_cam_0 --board 9x6 --square 0.030 \\
-        car_run_data/env_cam/intrinsics/env_cam_0/*.png --write
+    python3 tools/calib_intrinsics.py --name cam0 --board 9x6 --square 0.030 \\
+        car_run_data/env_cam/intrinsics/cam0/*.png --write
 
 照片怎麼拍: 樹莓派開 `--no-detect` 模式, 瀏覽器開 http://<樹莓派>:8080/, 拿棋盤格在相機前
 換位置、換角度, 每換一次按「存一張全解析度 PNG」。20~30 張, **四個角落與邊緣都要有**

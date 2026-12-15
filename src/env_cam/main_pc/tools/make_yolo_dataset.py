@@ -2,11 +2,17 @@
 """把標好的整張照片做成 YOLO 訓練集 —— **用跟執行時一模一樣的 ROI 縮放**。
 
     python3 tools/make_yolo_dataset.py car_run_data/env_cam/autolabel [其他標好的資料夾 ...] --out car_run_data/env_cam/yolo_ds
-    yolo detect train model=yolo26n.pt data=car_run_data/env_cam/yolo_ds/data.yaml imgsz=512 epochs=150 ...
+    yolo detect train model=yolo26n.pt data=car_run_data/env_cam/yolo_ds/data.yaml imgsz=320 epochs=150 ...
+    yolo export model=.../best.pt format=onnx imgsz=320 end2end=False
 
-為什麼: 執行時 YOLO 看到的是 roi.make_canvas() 的畫布 —— 以預測框為中心、邊長 18 倍框大小的
-視窗, 縮進 512x512, 車永遠是 ~28 px (見 car_loc_multicam/detector_node.py 的說明: Isaac 上
-裁小塊放大反而 8 台全認不得)。所以訓練資料也要是那個樣子:
+為什麼: 執行時 YOLO 看到的是 roi.make_canvas() 的畫布 —— 以預測框為中心、邊長 roi-scale 倍框大小的
+視窗, 縮進 imgsz x imgsz (見 car_loc_multicam/detector_node.py 的說明: Isaac 上裁小塊放大反而
+8 台全認不得)。所以訓練資料也要是那個樣子:
+
+**預設值 = 實體車的執行參數** (pis.conf 的 PI_EXTRA_ARGS: --roi-scale 8 --roi-min 320, 模型 320):
+實體車在原圖約 92x73 px, 畫布裡約 40 px。改了 pis.conf 的 ROI 參數或模型大小, 這裡也要給一樣的值。
+Isaac 的車與模型是 --imgsz 512 --roi-scale 18 --roi-min 512 (車約 28 px)。
+
   * 每張有車的照片 -> --canvases 張畫布: 視窗大小 x [1/(1+j), 1+j] 隨機、中心偏 ±--jitter 倍邊長
     (模擬預測不準), 放置規則跟執行時一樣 (roi.roi_window)
   * 再放 --full 張整張的 (預測還沒有時跑整張, ultralytics 會自己縮到 512)
@@ -44,14 +50,14 @@ def read_label(path, W, H):
     return boxes
 
 
-def main(argv=None):
+def build_parser():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('inputs', nargs='+')
     ap.add_argument('--out', required=True)
-    ap.add_argument('--imgsz', type=int, default=512)
-    ap.add_argument('--roi-scale', type=float, default=18.0)
-    ap.add_argument('--roi-min', type=int, default=512)
+    ap.add_argument('--imgsz', type=int, default=320, help='畫布大小 = 模型輸入 (實體 320; Isaac 512)')
+    ap.add_argument('--roi-scale', type=float, default=8.0, help='跟 pis.conf 的 --roi-scale 一樣 (Isaac 18)')
+    ap.add_argument('--roi-min', type=int, default=320, help='跟 pis.conf 的 --roi-min 一樣 (Isaac 512)')
     ap.add_argument('--canvases', type=int, default=3)
     ap.add_argument('--full', type=int, default=1)
     ap.add_argument('--neg-canvases', type=int, default=1)
@@ -61,7 +67,11 @@ def main(argv=None):
     ap.add_argument('--val-frac', type=float, default=0.15)
     ap.add_argument('--block', type=float, default=30.0)
     ap.add_argument('--seed', type=int, default=0)
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
     import cv2
     from env_cam_pi.roi import make_canvas, roi_window
     from env_cam_pi.sources import parse_frame_name

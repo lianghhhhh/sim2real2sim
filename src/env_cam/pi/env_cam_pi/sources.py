@@ -21,7 +21,7 @@ FRAME_RE = re.compile(r'(?P<cam>.+)_(?P<sec>\d+)_(?P<nsec>\d{9})\.(?:jpg|png)$')
 
 
 def frame_name(cam: str, t_ns: int, ext: str = 'jpg') -> str:
-    """錄影的檔名: env_cam_0_1764650000_123456789.jpg (秒_奈秒, 曝光時刻)"""
+    """錄影的檔名: cam0_1764650000_123456789.jpg (秒_奈秒, 曝光時刻)"""
     return f'{cam}_{t_ns // 1_000_000_000}_{t_ns % 1_000_000_000:09d}.{ext}'
 
 

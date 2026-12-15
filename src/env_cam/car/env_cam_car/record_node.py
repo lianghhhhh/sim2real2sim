@@ -4,7 +4,7 @@
 
     {"k": "gt",   "t": 曝光/量測時刻, "x":, "y":, "yaw":}     <- --ref  (實體車沒有真值: 用 LiDAR)
     {"k": "est",  "t":, "x":, "y":, "yaw":}                  <- --est  (要比較的那條, 可省略)
-    {"k": "bbox", "t":, "cam": "env_cam_0", "boxes": [[u1, v1, u2, v2, conf], ...]}
+    {"k": "bbox", "t":, "cam": "cam0", "boxes": [[u1, v1, u2, v2, conf], ...]}
 
     ros2 run env_cam_car env_cam_record --out /s2r/car_run_data/rec_lidar.jsonl \\
         --ref /fusion_loc/odom --dur 600

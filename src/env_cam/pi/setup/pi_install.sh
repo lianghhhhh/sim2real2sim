@@ -6,7 +6,7 @@
 #
 # 用你自己的帳號跑 (不要 sudo; 需要時它自己會叫 sudo 裝套件):
 #     bash pi_install.sh
-# 通常不用自己登入跑: 主電腦上 `src/env_cam/main_pc/setup/pis.sh setup env_cam_0` 會送過來執行,
+# 通常不用自己登入跑: 主電腦上 `src/env_cam/main_pc/setup/pis.sh setup cam0` 會送過來執行,
 # 然後 `pis.sh deploy` 把程式碼、設定檔、模型、env_cam.sh 放進 ~/env_cam。
 #
 # 之後每次要用: ~/env_cam/env_cam.sh start detect   用完: ~/env_cam/env_cam.sh stop

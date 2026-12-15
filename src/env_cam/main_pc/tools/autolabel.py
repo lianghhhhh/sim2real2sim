@@ -10,7 +10,7 @@
 **還是要人看一遍**: review/ 裡的疊圖, 框歪了 (時間沒對齊、定位跳掉、車被人擋住) 的就刪。
 
 輸入:
-  --frames  樹莓派錄的 JPEG (pi_main.py --record; 檔名 env_cam_0_<秒>_<奈秒>.jpg = 曝光時刻)
+  --frames  樹莓派錄的 JPEG (pi_main.py --record; 檔名 cam0_<秒>_<奈秒>.jpg = 曝光時刻)
   --poses   車上同時錄的 jsonl (ros2 run env_cam_car env_cam_record, k=gt 那幾列;
             gt 要用**不含相機**的融合 = collect_all 給 multicam:=false)
 輸出 (--out):

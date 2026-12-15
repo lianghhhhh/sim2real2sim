@@ -9,7 +9,7 @@
 
 一個封包一則 JSON (UTF-8), 都很小 (< 1 KB), 不會被切片:
 
-    樹莓派 -> 車   {"type": "det", "pv": 1, "cam": "env_cam_0", "t_ns": 曝光時刻 (ns, 系統時鐘),
+    樹莓派 -> 車   {"type": "det", "pv": 1, "cam": "cam0", "t_ns": 曝光時刻 (ns, 系統時鐘),
                    "boxes": [[u1, v1, u2, v2, conf, cls], ...],   # env_cameras 的解析度, 連續像素
                    "seq": 1234, "mode": "roi" | "full" | "skip",
                    "inf_ms": 85.1, "exp_us": 3000, "host": "env-cam-0"}

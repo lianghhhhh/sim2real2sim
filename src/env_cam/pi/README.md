@@ -33,8 +33,19 @@ GS 相機 ──> 1. 拍照 (1456x1088, 固定 3 ms 短曝光)
             5. UDP 送給車上: {相機名字, 曝光時刻, 框}    約 200 bytes; 沒看到車也送空的
 ```
 
+相機倒裝在天花板時加 `--rotate 180`（寫在主電腦 `pis.conf` 的 `PI_EXTRA_ARGS`）：第 1 步拍完就先轉 180 度，後面每一步、預覽、存照、錄影都用轉正的畫面。**內參要在加了它之後拍的照片上校正。**
+
 跑的時候一直開著**預覽網頁**（`http://<樹莓派 IP>:8080/`）：即時畫面 + ROI / 框的疊圖 + 對焦數值。
 「存一張全解析度 PNG」是給主電腦做內外參校正用的。
+
+| 網址 | 內容 |
+|---|---|
+| `/` | 完整預覽頁：0.5 倍、4 fps、左上角有對焦值（對焦時用） |
+| `/stream.mjpg?scale=0.25&fps=2&focus=0` | 只要串流。`scale` 0.1–1（預設 0.5）、`fps` 0.2–10（預設 4）、`focus=0` 不算對焦值。主電腦的 8 格總覽（`pis.sh view`）用這個 |
+| `/snap.png` | 存一張全解析度、沒有疊圖的 PNG（同時存在 `~/env_cam/snaps/`） |
+| `/status.json` | fps、模式、推論時間、框數、曝光、增益、有沒有收到融合位置 |
+
+沒有人看的時候不壓 JPEG；同一種串流（同樣的 `scale`、`focus`）每幀只壓一次，幾個人一起看也不會加倍。
 
 ## 怎麼用：`~/env_cam/env_cam.sh`
 
@@ -56,7 +67,92 @@ GS 相機 ──> 1. 拍照 (1456x1088, 固定 3 ms 短曝光)
 
 主電腦的 `pis.sh start / switch / stop / status` 只是幫你 ssh 進 8 台跑這支。
 
-設定檔 `~/env_cam/env_cam.conf` 是 `pis.sh deploy` 依照主電腦的 `pis.conf` 產生的：`NAME`、`BRIDGE`（車的 IP）、`EXTRA_ARGS`（fps、曝光）、`IFACE`、`PTP`。
+設定檔 `~/env_cam/env_cam.conf` 是 `pis.sh deploy` 依照主電腦的 `pis.conf` 產生的：`NAME`（`cam0`–`cam7`，要跟 `env_cameras_real.yaml` 的 name 一樣，見 [../README.md](../README.md)）、`BRIDGE`（車的 IP）、`EXTRA_ARGS`（fps、曝光、ROI、`--rotate`）、`IFACE`、`PTP`。
+**不要手改它**，下次 `deploy` 會被蓋掉；要改參數就改主電腦的 `pis.conf`，再 `pis.sh deploy` + `pis.sh switch <模式>`。
+
+| `env_cam.sh` 子指令 | 說明 |
+|---|---|
+| `start preview\|detect\|record` | 檢查相機 → 對時 → 背景開程式。`preview` 不跑 YOLO；`record` 另外存照片到 `~/env_cam/records/` |
+| `switch <模式>` | 只重開程式，PTP 不斷（改了參數、換了模型也用它） |
+| `stop` | 程式停掉（相機還給別人）、PTP 停掉、暫停的系統對時服務開回來。**用完一定要做** |
+| `status` | 在跑嗎、什麼模式、PTP offset、最新一行狀態 |
+| `logs` | `tail -f ~/env_cam/logs/pi_main.log`（Ctrl-C 離開，程式繼續跑） |
+| `sync` | 看 `ptp4l` / `phc2sys` 的最後幾行：offset 要在 ±幾千 ns、`s2` = 已鎖定 |
+
+`start` 時如果有別的程式吃掉很多 CPU（例如 cam5 上的 `skeleton-edge-node.service` 約 2.3 核），會印警告：YOLO 會變慢，`pis.conf` 的 `PI_EXTRA_ARGS` 加 `--threads 2`。
+
+樹莓派上的資料夾：`~/env_cam/logs/`（`pi_main.log`、`ptp4l.log`、`phc2sys.log`）、`snaps/`（預覽網頁存的 PNG）、`records/`（錄影的 JPEG）、`run/`（PID 與狀態）。
+
+## `pi_main` 的參數
+
+平常由 `env_cam.sh` 帶好參數：`--name`、`--model`、`--cameras`、`--car-model`、`--snap-dir`，加上模式的參數（`--no-detect` / `--bridge` / `--record`），再加上 `pis.conf` 的 `PI_EXTRA_ARGS`。
+現在的 `PI_EXTRA_ARGS` 是 `--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320`；相機倒裝到天花板之後加 `--rotate 180`。
+
+| 參數 | 預設 | 說明 |
+|---|---|---|
+| `--name` | （必填） | 相機名字，要跟 `env_cameras_real.yaml` 的 name 一樣（`cam0`…） |
+| `--model` | Isaac 的 `best.onnx` | YOLO 模型（`.onnx`，或 NCNN 資料夾）。實體用 `pis.conf` 的 `MODEL`（部署成 `~/env_cam/models/model.onnx`） |
+| `--imgsz` | 0 | 0 = 照模型的輸入大小（320 / 512），換模型不用改 |
+| `--threads` | 4 | onnxruntime 的執行緒。樹莓派閒著時 4 最快（320 約 29 ms、512 約 73 ms）；有別人的程式佔 CPU 時改 2 |
+| `--spin` | 關 | onnxruntime 執行緒空轉等工作。有別的程式時會慢很多，所以預設關 |
+| `--conf` / `--class-id` | 0.25 / −1 | 信心門檻 / 只要某一類（−1 = 全部） |
+| `--backend` | auto | `ort`（onnxruntime）、`ultralytics`、`blob`（測試用：最大的白色區塊當車，不用模型） |
+| `--no-detect` | | 只開相機 + 預覽，不跑 YOLO（對焦、拍校正照片） |
+| `--source` | picamera2 | 影像來源，見下面「測試」 |
+| `--fps` | 10 | 相機幀率 = 處理頻率。設成 YOLO 跟得上的值（1000 / 推論 ms 再打八折），不然影像會排隊變舊 |
+| `--width` / `--height` | 1456 / 1088 | IMX296 全畫面 |
+| `--rotate` | 0 | `180` = 相機倒裝：拿到影像就轉 180 度。**內參要在加了它之後拍的照片上校正** |
+| `--exposure-us` | 3000 | 固定曝光（µs），0 = 自動。燈管閃爍（亮度一幀一幀跳）時改 8333 |
+| `--gain` | 0 | 類比增益，0 = 自動（曝光固定時由增益補亮度） |
+| `--exposure-frac` | −0.5 | `SensorTimestamp` 加幾倍曝光時間才是曝光中點（假設時戳 = 曝光結束，實機還沒驗證；猜錯 3 ms 曝光只差 1.5 ms） |
+| `--bridge` | 空 | 車的 `IP[:port]`，空 = 不送框 |
+| `--odom-port` | 47801 | 收車上回送位置的 port |
+| `--no-roi` | | 不做 ROI，每張都跑整張 |
+| `--roi-scale` / `--roi-min` | 18 / 512 | ROI 視窗 = 預測框 × roi-scale（至少 roi-min px）。預設是 Isaac 的車；實體車用 8 / 320（車在畫布裡約 40 px） |
+| `--roi-timeout` | 0.5 | 收到的位置超過這麼久就不做 ROI |
+| `--full-frame-period` | 1.0 | ROI 裡找不到車、或預測車不在這台畫面裡時，每隔幾秒看一次整張 |
+| `--forward-deg` | 0 | 外推位置時速度方向的修正（度），一般不用 |
+| `--record` | 空 | 存全解析度 JPEG 到這個資料夾（訓練 YOLO） |
+| `--record-hz` | 2.0 | 每秒存幾張 |
+| `--record-when` | car | `car` = 只存看得到車的（另外隨機留 5% 沒車的）；`all` = 全部 |
+| `--record-min-free-gb` | 1.0 | 磁碟剩這麼少就暫停錄影 |
+| `--preview-port` | 8080 | 預覽網頁的 port，0 = 不開 |
+| `--snap-dir` | `env_cam_pi/../snaps` | 預覽網頁存 PNG 的地方 |
+| `--status-period` | 5.0 | 每幾秒印一行狀態 |
+| `--max-frames` | 0 | 測試用：處理這麼多幀就結束 |
+
+**相機還沒校正時**（`env_cameras_real.yaml` 的 `calib.status: template_from_isaac`），`pi_main` 自動不做 ROI，每張都跑整張，不然視窗會開在錯的地方。
+
+**每 5 秒的狀態行**：`fps | 曝光 | 偵測率 (roi / 整張 / 略過) | 推論 ms | 位置延遲 ms`。
+「沒收到融合位置」= 車上 bridge 沒開或送不到；「位置延遲」負的或 > 1 s = 對時壞了。
+
+## 測試（不用相機 / 不用車）
+
+在樹莓派上自己跑（先 `cd ~/env_cam`，用 venv 的 python）：
+
+```bash
+cd ~/env_cam
+PYTHONPATH=$PWD:$PWD/src/car_loc_multicam:$PWD/src/car_loc_camera venv/bin/python -m env_cam_pi.pi_main \
+    --name cam0 --model models/model.onnx --no-detect          # 只看相機, 瀏覽器開 http://<IP>:8080/
+```
+
+在主電腦（docker 裡，repo 根目錄）：
+
+```bash
+cd src/env_cam/pi
+python3 -m env_cam_pi.pi_main --name cam0 --source opencv:0 --bridge 127.0.0.1      # 筆電鏡頭
+python3 -m env_cam_pi.pi_main --name cam0 --source video:drive.mkv --model ../models/real_car_v1_320.onnx \
+    --roi-scale 8 --roi-min 320                                                       # 錄好的影片
+python3 -m env_cam_pi.pi_main --name cam0 --source dir:照片資料夾 --backend blob      # 一資料夾照片, 不用模型
+```
+
+| `--source` | 說明 |
+|---|---|
+| `picamera2` | 樹莓派 + GS 相機（實際用的） |
+| `opencv:0` | USB webcam / 筆電鏡頭（時戳 = 收到的時刻，只能測流程） |
+| `video:檔案` | 影片檔，照 `--fps` 播 |
+| `dir:資料夾` | 一資料夾影像，檔名是 `cam0_<秒>_<奈秒>.jpg` 時用裡面的時戳 |
+| `ros:/topic` | ROS 影像（Isaac 演練，見主電腦的 `tools/sim_pis.sh`） |
 
 ## 檔案
 
@@ -66,7 +162,7 @@ GS 相機 ──> 1. 拍照 (1456x1088, 固定 3 ms 短曝光)
 | `env_cam_pi/sources.py` | 影像來源：`picamera2`（實際）、`opencv:0` / `video:` / `dir:`（測試）、`ros:/topic`（Isaac 演練） |
 | `env_cam_pi/roi.py` | 第 3 步。從 `car_loc_multicam/detector_node.py` 搬過來的，規則一樣（有測試逐框比對） |
 | `env_cam_pi/yolo_ort.py` | 第 4 步。只用 onnxruntime，結果跟 ultralytics 一樣 |
-| `env_cam_pi/preview.py` | 預覽網頁 |
+| `env_cam_pi/preview.py` | 預覽網頁（串流可調大小 / fps，多人共用同一份壓縮） |
 | `env_cam_pi/common.py` | 時戳換算（`SensorTimestamp` → 系統時鐘）、找幾何模型與設定檔 |
 | `env_cam_pi/udp_protocol.py` | UDP 訊息格式。**跟 `car/env_cam_car/udp_protocol.py` 必須一模一樣** |
 | `setup/pi_install.sh` | 安裝（一台一次）：補裝缺的套件、建 `~/env_cam` 與 venv、產生 PTP 設定檔。**不改系統設定** |

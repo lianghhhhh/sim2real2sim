@@ -2,7 +2,7 @@
 # 【主電腦】用 sim2real2sim 的 docker image 跑 tools/ 的工具 (主電腦本身的 Python 沒有 OpenCV)。
 # 整個 repo 掛在容器的 /repo, 目前目錄對應過去, 所以相對路徑照常用 (要在 repo 裡面執行)。
 #
-#   src/env_cam/main_pc/tools/run.sh calib_intrinsics.py --name env_cam_0 ...
+#   src/env_cam/main_pc/tools/run.sh calib_intrinsics.py --name cam0 ...
 #   src/env_cam/main_pc/tools/run.sh click_markers.py car_run_data/env_cam/snaps/*.png ...     (網頁開 http://localhost:8765)
 #   src/env_cam/main_pc/tools/run.sh yolo detect train ...                     (YOLO 訓練, 用 GPU)
 #   src/env_cam/main_pc/tools/run.sh python3 任意.py                            (容器裡的 python)

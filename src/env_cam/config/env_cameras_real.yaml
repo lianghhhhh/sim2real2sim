@@ -7,7 +7,8 @@
 width: 1456
 height: 1088
 cameras:
-  - name: env_cam_0
+  - name: cam0
+    detection_topic: /env_cam_0/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728
@@ -15,7 +16,8 @@ cameras:
     position: [4.73, 0, 2.75]
     usd_quat_wxyz: [0.580287795, 0.404061969, 0.404061969, 0.580287795]
     calib: {status: template_from_isaac}
-  - name: env_cam_1
+  - name: cam1
+    detection_topic: /env_cam_1/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728
@@ -23,7 +25,8 @@ cameras:
     position: [4.73, 3.19, 2.75]
     usd_quat_wxyz: [0.377631483, 0.278922949, 0.524577772, 0.710221524]
     calib: {status: template_from_isaac}
-  - name: env_cam_2
+  - name: cam2
+    detection_topic: /env_cam_2/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728
@@ -31,7 +34,8 @@ cameras:
     position: [0, 3.19, 2.75]
     usd_quat_wxyz: [0, 0, -0.509792355, -0.86029748]
     calib: {status: template_from_isaac}
-  - name: env_cam_3
+  - name: cam3
+    detection_topic: /env_cam_3/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728
@@ -39,7 +43,8 @@ cameras:
     position: [-4.73, 3.19, 2.75]
     usd_quat_wxyz: [0.377631483, 0.278922949, -0.524577772, -0.710221524]
     calib: {status: template_from_isaac}
-  - name: env_cam_4
+  - name: cam4
+    detection_topic: /env_cam_4/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728
@@ -47,7 +52,8 @@ cameras:
     position: [-4.73, 0, 2.75]
     usd_quat_wxyz: [0.580287795, 0.404061969, -0.404061969, -0.580287795]
     calib: {status: template_from_isaac}
-  - name: env_cam_5
+  - name: cam5
+    detection_topic: /env_cam_5/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728
@@ -55,7 +61,8 @@ cameras:
     position: [-4.73, -3.19, 2.75]
     usd_quat_wxyz: [0.710221524, 0.524577772, -0.278922949, -0.377631483]
     calib: {status: template_from_isaac}
-  - name: env_cam_6
+  - name: cam6
+    detection_topic: /env_cam_6/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728
@@ -63,7 +70,8 @@ cameras:
     position: [0, -3.19, 2.75]
     usd_quat_wxyz: [0.86029748, 0.509792355, 0, 0]
     calib: {status: template_from_isaac}
-  - name: env_cam_7
+  - name: cam7
+    detection_topic: /env_cam_7/car_bbox
     fx: 808.5
     fy: 808.5
     cx: 728

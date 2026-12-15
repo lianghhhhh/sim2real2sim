@@ -13,7 +13,8 @@
 #   pis.sh status [名字...]               在跑嗎? 什麼模式? PTP offset? 最新狀態
 #   pis.sh logs 名字                      看那台的輸出 (Ctrl-C 離開, 程式繼續跑)
 #   pis.sh sync [名字...]                 PTP 狀態 + 跟這台電腦的時鐘差 (抓大錯) + 車上的 chrony
-#   pis.sh snap [資料夾]                  每台存一張全解析度 PNG 下載回來 (外參用; 要在跑的狀態)
+#   pis.sh snap [資料夾 [名字...]]        每台存一張全解析度 PNG 下載回來 (外參用; 要在跑的狀態)
+#   pis.sh view [scale [fps]]             產生 8 格總覽網頁 (每台的預覽串流 + 狀態), 用瀏覽器開; 預設 0.25 倍、2 fps
 #   pis.sh fetch-snaps [資料夾 [名字...]]  預覽網頁存的照片 (內參棋盤格) 拉回來, 每台一個子資料夾
 #   pis.sh clear-snaps [名字...]
 #   pis.sh fetch-records [資料夾]         把每台錄的 JPEG 拉回來
@@ -112,6 +113,16 @@ setup)
     done ;;
 deploy)
     [ -f "$REPO/$MODEL" ] || { echo "找不到模型 $REPO/$MODEL (pis.conf 的 MODEL)"; exit 1; }
+    # pis.conf 的名字 = 樹莓派送框時的相機名字, 必須跟 env_cameras_real.yaml 的 name 一樣:
+    # 不一樣的話樹莓派不做 ROI、車上 bridge 把框當成不認得的相機丟掉、融合收不到、自動標注對不上。
+    yaml_names=$(sed -nE 's/^ *- *name: *([^ #]+).*/\1/p' "$ENVC/config/env_cameras_real.yaml")
+    bad=()
+    for n in $(targets "$@"); do grep -qxF "$n" <<< "$yaml_names" || bad+=("$n"); done
+    if [ ${#bad[@]} -gt 0 ]; then
+        echo "!! pis.conf 的名字 ${bad[*]} 不在 config/env_cameras_real.yaml 裡 (那裡有: $(echo $yaml_names))"
+        echo "   pis.conf 的第一欄要跟 env_cameras_real.yaml 的 name 一樣 (cam0..cam7)"
+        [ "${PIS_FORCE:-}" = 1 ] || { echo "   (確定要照樣部署: PIS_FORCE=1 pis.sh deploy)"; exit 1; }
+    fi
     for n in $(targets "$@"); do
         (
         R="$(dest "$n")"; RS=(-e "ssh ${SSH_OPTS[*]}")
@@ -177,11 +188,14 @@ sync)
         ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_USER@$BRIDGE" "chronyc tracking | grep -E 'Reference|System time|Last offset'" 2>&1 | sed 's/^/[car] /'
     fi ;;
 snap)
-    d="${1:-$REPO/car_run_data/env_cam/snaps}"; mkdir -p "$d"
-    for n in "${NAMES[@]}"; do
+    d="${1:-$REPO/car_run_data/env_cam/snaps}"; shift || true; mkdir -p "$d"
+    for n in $(targets "$@"); do
         f="$d/$(curl -s -m 10 -OJ --output-dir "$d" -w '%{filename_effective}' "http://${IP[$n]}:8080/snap.png" 2>/dev/null | xargs -r basename)"
         if [ -s "$f" ]; then echo "$n -> $f"; else echo "$n 失敗 (有 start 嗎? pis.sh status)"; fi
     done ;;
+view)
+    python3 "$ENVC/main_pc/tools/pis_view.py" --conf "$CONF" \
+        --out "$REPO/car_run_data/env_cam/pis_view.html" --scale "${1:-0.25}" --fps "${2:-2}" ;;
 fetch-snaps)
     d="${1:-$REPO/car_run_data/env_cam/intrinsics}"; shift || true
     for n in $(targets "$@"); do

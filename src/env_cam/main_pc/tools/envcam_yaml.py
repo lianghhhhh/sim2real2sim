@@ -7,7 +7,7 @@
     width: 1456
     height: 1088
     cameras:
-      - name: env_cam_0
+      - name: cam0
         fx: 812.3          # 內參: tools/calib_intrinsics.py 寫的
         fy: 812.1
         cx: 727.4

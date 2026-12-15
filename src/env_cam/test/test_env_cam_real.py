@@ -427,7 +427,8 @@ def test_autolabel_and_dataset():
         assert n == 20
         ds = os.path.join(d, 'ds')
         with contextlib.redirect_stdout(io.StringIO()):
-            md.main([out, '--out', ds, '--canvases', '2', '--val-frac', '0.0'])
+            md.main([out, '--out', ds, '--canvases', '2', '--val-frac', '0.0',
+                     '--imgsz', '512', '--roi-scale', '18', '--roi-min', '512'])   # Isaac 的車與模型
         # 畫布裡的 label 要框住白色的車 (±2 px)
         imd = os.path.join(ds, 'train', 'images')
         checked = 0
@@ -447,8 +448,42 @@ def test_autolabel_and_dataset():
         assert checked >= 20
 
 
+def test_real_config_names():
+    """實體相機的名字 cam0..cam7 (= pis.conf, 樹莓派送框用的名字) 對到 Isaac 的 env_cam_0..7:
+    同一個位置, 而且框的 topic 沿用 /env_cam_i/car_bbox (融合、calibrate_env_pkg、record_bbox 都訂這個)。"""
+    real = load_cameras(os.path.join(ENVC, 'config', 'env_cameras_real.yaml'))
+    sim = load_cameras(os.path.join(SRC, 'car_loc_multicam', 'config', 'env_cameras.yaml'))
+    assert [c.name for c in real] == [f'cam{i}' for i in range(8)]
+    for i, (r, s) in enumerate(zip(real, sim)):
+        assert s.name == f'env_cam_{i}'
+        assert r.detection_topic == s.detection_topic == f'/env_cam_{i}/car_bbox'
+    from pis_view import read_pis_conf
+    conf = read_pis_conf(os.path.join(ENVC, 'main_pc', 'setup', 'pis.conf'))
+    assert {n for n, _ in conf} <= {c.name for c in real}, \
+        'pis.conf 的名字要跟 env_cameras_real.yaml 一樣 (不然 bridge 會丟掉框)'
+    # make_yolo_dataset 的預設 ROI 參數 = 樹莓派執行時的 (pis.conf 的 PI_EXTRA_ARGS)
+    import re
+    import make_yolo_dataset as md
+    txt = open(os.path.join(ENVC, 'main_pc', 'setup', 'pis.conf'), encoding='utf-8').read()
+    extra = re.search(r'^PI_EXTRA_ARGS=(.*)$', txt, re.M).group(1)
+    d = md.build_parser().parse_args(['x', '--out', 'y'])
+    for flag, val in (('--roi-scale', d.roi_scale), ('--roi-min', d.roi_min)):
+        m = re.search(re.escape(flag) + r'\s+(\S+)', extra)
+        assert m and float(m.group(1)) == float(val), \
+            f'pis.conf 的 {flag} 跟 make_yolo_dataset.py 的預設 ({val}) 不一樣: 訓練集會跟執行時的畫布不同'
+
+
 def test_bridge_udp():
     """樹莓派的 UDP 框 -> /env_cam_x/car_bbox; /fusion_loc/odom -> UDP 回送到送框的位址。"""
+    _bridge_udp('env_cam_5', [])
+
+
+def test_bridge_udp_real_names():
+    """bridge 讀實體的 env_cameras_real.yaml: 樹莓派送 'cam5' -> /env_cam_5/car_bbox (frame_id cam5)。"""
+    _bridge_udp('cam5', ['-p', 'cameras_file:=' + os.path.join(ENVC, 'config', 'env_cameras_real.yaml')])
+
+
+def _bridge_udp(cam, extra):
     try:
         import rclpy
         from geometry_msgs.msg import PolygonStamped
@@ -458,7 +493,7 @@ def test_bridge_udp():
         raise Skip(f'沒有 ROS ({e})')
     os.environ.setdefault('ROS_DOMAIN_ID', '91')
     rclpy.init(args=['--ros-args', '-p', 'det_port:=47890', '-p', 'odom_rate:=0.0',
-                     '-p', 'status_period:=100.0'])
+                     '-p', 'status_period:=100.0'] + extra)
     try:
         br = EnvCamBridge()
         other = rclpy.create_node('t_env_cam')
@@ -476,12 +511,12 @@ def test_bridge_udp():
         t_ns = 1764650000_123456789
         deadline = time.time() + 10
         while not got and time.time() < deadline:
-            pi.sendto(proto.encode_det('env_cam_5', t_ns, [(10, 20, 30, 45, 0.9, 0)], seq=1),
+            pi.sendto(proto.encode_det(cam, t_ns, [(10, 20, 30, 45, 0.9, 0)], seq=1),
                       ('127.0.0.1', 47890))
             time.sleep(0.3)
-        assert got, '沒收到 /env_cam_5/car_bbox'
+        assert got, f'{cam} 的框沒出現在 /env_cam_5/car_bbox'
         m = got[0]
-        assert m.header.frame_id == 'env_cam_5'
+        assert m.header.frame_id == cam
         assert m.header.stamp.sec == 1764650000 and m.header.stamp.nanosec == 123456789
         pts = m.polygon.points
         assert (pts[0].x, pts[0].y, pts[1].x, pts[1].y) == (10.0, 20.0, 30.0, 45.0)
