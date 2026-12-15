@@ -152,7 +152,15 @@ class ActuatorModel(Node):
                 return
         if not all(math.isfinite(v) for v in w):
             return
-        self.latest = [min(max(snap_rpm(v, self.rpm_step), -self.wmax), self.wmax) for v in w]
+        snapped = [snap_rpm(v, self.rpm_step) for v in w]
+        peak = max(abs(v) for v in snapped)
+        if peak > self.wmax + 1e-6:
+            self.get_logger().warn(
+                f'指令 {peak:.2f} rad/s ({peak / RPM:.0f} rpm) 超過上限 max_rpm '
+                f'{self.wmax / RPM:.0f} rpm, 被截到 {self.wmax:.2f} rad/s '
+                '(要跑更快: launch 參數 max_rpm / actuator_max_rpm)',
+                throttle_duration_sec=5.0)
+        self.latest = [min(max(v, -self.wmax), self.wmax) for v in snapped]
         self.queue.append((self._now(), list(self.latest)))
 
     def _reset(self):

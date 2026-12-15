@@ -104,6 +104,9 @@ def generate_launch_description():
         DeclareLaunchArgument('actuator', default_value='true',
                               description='模擬時開 actuator_model (use_sim_time:=false 時一律不開)'),
         DeclareLaunchArgument('actuator_delay', default_value='0.05'),
+        DeclareLaunchArgument('actuator_max_rpm', default_value='auto',
+                              description='actuator_model 的指令上限 (rpm); auto = max(100, '
+                                          'max_wheel_speed 換成 rpm 無條件進位)'),
     ]
     sensor = PythonExpression(["'", lc('state_source'), "' == 'sensor'"])
 
@@ -136,6 +139,9 @@ def generate_launch_description():
         launch_arguments={
             'use_sim_time': lc('use_sim_time'),
             'delay': lc('actuator_delay'),
+            'max_rpm': PythonExpression([
+                "max(100.0, ceil(float('", lc('max_wheel_speed'), "') * 30.0 / pi)) if '",
+                lc('actuator_max_rpm'), "' == 'auto' else float('", lc('actuator_max_rpm'), "')"]),
         }.items())
 
     test = Node(

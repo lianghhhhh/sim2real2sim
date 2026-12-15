@@ -1,6 +1,6 @@
 {
-    "model_path": "mu035_k100_slow10_no_wheels.pth",
-    "scaler_path": "scaler_mu035_k100_slow10_no_wheels.npz",
+    "model_path": "mu035_k100_w20_no_wheels.pth",
+    "scaler_path": "scaler_mu035_k100_w20_no_wheels.npz",
     "N_steps": 20,
     "dt": 0.05,
     "max_wheel_speed": 10.0,

@@ -7,6 +7,8 @@
 topicName 要改成 joint_command_isaac 才會生效。細節見 car_teleop/actuator_model.py。
 
 A/B 對照: enabled:=false 會直接轉發 (只保留逾時)。
+max_rpm: 指令的上限 (預設 100 = 實體車 hardware.yaml; USD 輪子最高 200)。要跑超過 10.47 rad/s
+一定要調高, 不然指令會被截在上限 (節點會印警告)。
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -25,6 +27,8 @@ def generate_launch_description():
         DeclareLaunchArgument('stop_tau', default_value='0.09'),
         DeclareLaunchArgument('smooth_tau', default_value='0.04'),
         DeclareLaunchArgument('enabled', default_value='true'),
+        DeclareLaunchArgument('max_rpm', default_value='100.0',
+                              description='指令上限 (rpm); 100 = 實體車目前的 hardware.yaml, USD 最高 200; <= 0 = 不限'),
     ]
 
     def f(name):
@@ -42,6 +46,7 @@ def generate_launch_description():
                  'accel': f('accel'),
                  'stop_tau': f('stop_tau'),
                  'smooth_tau': f('smooth_tau'),
+                 'max_rpm': f('max_rpm'),
                  'enabled': ParameterValue(LaunchConfiguration('enabled'), value_type=bool),
              }]),
     ])

@@ -32,7 +32,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Shutdown
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -52,12 +52,21 @@ def generate_launch_description():
         DeclareLaunchArgument('actuator', default_value='true',
                               description='開 actuator_model (實體車的延遲 / 加速斜坡)'),
         DeclareLaunchArgument('actuator_delay', default_value='0.05'),
+        DeclareLaunchArgument('actuator_max_rpm', default_value='auto',
+                              description='actuator_model 的指令上限 (rpm); auto = max(100, '
+                                          'max_wheel_speed 換成 rpm 無條件進位)'),
     ]
 
     def f(name):
         return ParameterValue(lc(name), value_type=float)
 
     sim_time = ParameterValue(lc('use_sim_time'), value_type=bool)
+    # actuator_model 預設把指令截在 100 rpm (10.47 rad/s); max_wheel_speed 調高時上限要跟著調高,
+    # 不然指令會被悄悄截掉。auto = max(100, ceil(max_wheel_speed × 60 / 2π)) —— 10 rad/s 時還是 100,
+    # 跟以前收的資料一樣。(PythonExpression 的 eval 帶 math, 所以有 ceil、pi)
+    max_rpm = PythonExpression([
+        "max(100.0, ceil(float('", lc('max_wheel_speed'), "') * 30.0 / pi)) if '",
+        lc('actuator_max_rpm'), "' == 'auto' else float('", lc('actuator_max_rpm'), "')"])
 
     driver = Node(
         package='collect_car_pkg', executable='control_car_node', output='screen',
@@ -86,6 +95,7 @@ def generate_launch_description():
         launch_arguments={
             'use_sim_time': lc('use_sim_time'),
             'delay': lc('actuator_delay'),
+            'max_rpm': max_rpm,
         }.items())
 
     return LaunchDescription(args + [collector, actuator, driver])

@@ -111,6 +111,9 @@ def generate_launch_description():
         DeclareLaunchArgument('actuator', default_value='true',
                               description='模擬時開 actuator_model (use_sim_time:=false 一律不開)'),
         DeclareLaunchArgument('actuator_delay', default_value='0.05'),
+        DeclareLaunchArgument('actuator_max_rpm', default_value='100.0',
+                              description='模擬 actuator_model 的指令上限 (rpm); 要 >= mpc_config.json 的 '
+                                          'max_wheel_speed × 9.55, 不然指令會被截掉'),
         # 融合那邊的常數延遲補償 (加在量測時戳上, 倒帶重放會補回去; 比 MPC 外插正確)。
         # 2026-11-17: 8 台相機那條位置落後 GT ~5 cm, 量出來大部分是固定偏移 (車型), 延遲只有 ~0.05 s;
         # 不要用 bbox_extra_delay 0.25 去補 (只在 0.25 m/s 剛好對)。LiDAR 單獨沒有落後。
@@ -147,7 +150,8 @@ def generate_launch_description():
         condition=IfCondition(PythonExpression(
             ["'", lc('actuator'), "' == 'true' and '", lc('use_sim_time'), "' == 'true'"])),
         launch_arguments={'use_sim_time': lc('use_sim_time'),
-                          'delay': lc('actuator_delay')}.items())
+                          'delay': lc('actuator_delay'),
+                          'max_rpm': lc('actuator_max_rpm')}.items())
 
     tracker = Node(
         package='sensor_mpc_pkg', executable='path_tracker', name='path_tracker',

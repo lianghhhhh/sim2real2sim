@@ -508,7 +508,7 @@ commit `b029732` 刪掉, 要翻舊程式就 `git show 7c984df:src/<package>/...`
 | 雷射外參 | (0, 0, 0.20) | (0.045, 0, 0.236) | `lidar_translation`: `lidar_loc.yaml`、`lidar_odom.yaml`; static TF: 四個 launch 的 `lidar_x` / `lidar_z` |
 | IMU 位置 | 旋轉中心 (0.6 mm) | (0.125, -0.0286), 離中心 12.8 cm | `imu_lever_arm`: `imu_loc.yaml`、`wheel_loc.yaml`、`fusion_loc.yaml`、`control_car_node` (節點會把加速度換算回 base_link 原點) |
 | 控制介面 | `/joint_command` 的 `effort` | `/joint_command` 的 `velocity` (rad/s) | `control_car_node`、`cmd_vel_bridge` |
-| 輪速上限 | — | 10 rad/s (= 實體車 max_rpm 100; USD 是 20.94) | `max_wheel_speed`: `control_car_node`、`cmd_vel_bridge`、`friction_test.launch.py` |
+| 輪速上限 | — | 10 rad/s (= 實體車 max_rpm 100; USD 是 20.94) | `max_wheel_speed`: `control_car_node`、`cmd_vel_bridge`、`friction_test.launch.py`; 模擬的 actuator_model 另有 `max_rpm` (預設 100), `collect_car` / `friction_test` 的 `actuator_max_rpm:=auto` 會跟著 max_wheel_speed, `sensor_mpc` 要自己給 |
 | 摩擦力測試的自旋輪速 | 8 rad/s | 6 rad/s, 指令量化成整數 rpm | `spin_wheel_speed`、`command_rpm_step`: `control_car_node`、`friction_test.launch.py` |
 | 相機量到的點 | 車體中心 | bbox 中心在 base_link **前方 1.5 cm** (車頭有手臂) | `body_offset`: `camera_ground.yaml`; `camera_offset`: `fusion_loc.yaml` (兩個要一樣, 校正腳本會一起寫; 融合只在 `camera_enabled: true` 時用到) |
 | 雷射一圈的時間模型 | 線性 reverse/end | Isaac 是 6 個算繪幀拼的階梯; 哪個扇區最新 (接縫) **每次按 Play 都可能不同**, 定位節點開機後在轉彎的掃描上自己校正 | `scan_time_model: auto`、`auto_scan_seam`、`scan_frames`、`scan_seam_deg`、`scan_lead_frames`: `lidar_loc.yaml`、`lidar_odom.yaml` (`use_sim_time:=false` 時自動用線性) |

@@ -85,6 +85,10 @@ ros2 launch sensor_mpc_pkg sensor_mpc.launch.py use_sim_time:=false multicam:=fa
 
 * `use_sim_time:=false` 時不會開 `actuator_model` (那是模擬輪子用的); `/joint_command` 直接給
   `wheel_velocity_controller` (記得先切換控制器, 見 guide 第 4 節)。輪速一律量化成整數 rpm。
+* 模擬的 `actuator_model` 把指令截在 `actuator_max_rpm` (預設 100 rpm = 10.47 rad/s)。`mpc_config.json` 的
+  `max_wheel_speed` 調到 10 以上時要一起給, 例如 17 rad/s → `actuator_max_rpm:=163` (= ×9.55 無條件進位),
+  不然 MPC 以為送了 17, 車子只跑 10.47 (actuator_model 會印「超過上限」的警告)。實體車的上限是
+  hardware.yaml 的 `max_rpm`。
 * 實體車沒有環境相機 (`multicam:=false`), 融合 = LiDAR + IMU + 輪速, 所以 **LiDAR 要有那個場地的地圖**
   (`map_path`), 而且路徑 CSV 的座標要在**同一個 map frame** 裡 (在 RViz / Foxglove 看
   `/sensor_mpc/path` 有沒有疊在地圖上)。

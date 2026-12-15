@@ -108,10 +108,11 @@ CSV 裡的 `velocity_command_*` 是 actuator_model **之前**的指令 = 實體�
 | `mode` | `ou` | `ou` \| `hold_ramp` |
 | `seed` | 0 | 同一個 seed = 同一串指令 |
 | `ou_smooth_tau` | 0.25 | s, OU 兩層低通的時間常數; 0 = 不濾 (每 0.05 s 都在亂跳) |
-| `max_wheel_speed` | 10.0 | rad/s |
+| `max_wheel_speed` | 10.0 | rad/s。USD 輪子最高 20.9 (200 rpm), 但約 15 rad/s 以上轉彎時扭矩不夠 (USD 的轉速-扭矩曲線) |
 | `rate` | 20.0 | Hz, 送指令的頻率 (模擬時鐘 60 Hz, 20 Hz 剛好每 3 跳一次) |
 | `actuator` | true | 開 actuator_model |
 | `actuator_delay` | 0.05 | s, actuator_model 的延遲 (在使用者的 Isaac 校的, 2026-11-06; 換環境見對齊報告 B1) |
+| `actuator_max_rpm` | auto | actuator_model 的指令上限 (rpm)。auto = max(100, max_wheel_speed 換成 rpm 無條件進位), 10 rad/s 時是 100 (跟以前一樣)、20 rad/s 時 191。**以前沒有這個參數, actuator_model 一律截在 100 rpm (10.47 rad/s)**, max_wheel_speed 調高也跑不快 |
 | `use_sim_time` | true | |
 
 `control_car_node` 另外還有 (用 `ros2 run collect_car_pkg control_car_node --ros-args -p ...` 才改得到):
