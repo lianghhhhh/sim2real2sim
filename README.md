@@ -107,7 +107,8 @@ l4casadi、scikit-learn) 與 pandas, 定位、建圖、摩擦力校正、MPC 都
 
 在 GUI 裡 File -> Open 選 `~/sim2real2sim/kros_car_new.usd`, 然後按 **Play** (▶)。
 沒按 Play 就不會有任何 ROS topic。沒有 X display (SSH) 的話用
-`scripts/isaac_headless.py` 或 `scripts/run_isaac_docker.sh` 無頭跑。
+`scripts/isaac_headless.py` 無頭跑。也可以用 `scripts/isaac_docker.sh` 在 docker
+(官方 `nvcr.io/nvidia/isaac-sim:5.1.0`) 裡開 Isaac, 一樣用 web streaming client 連進去。
 
 要用哪一份 USD:
 
