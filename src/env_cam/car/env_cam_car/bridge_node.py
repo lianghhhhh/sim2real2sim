@@ -284,9 +284,12 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        # 關閉時可能收到第二個 SIGINT (終端機 Ctrl-C + ros2 launch 轉發), 收尾時不要再印 traceback
+        try:
+            node.destroy_node()
+            rclpy.try_shutdown()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == '__main__':

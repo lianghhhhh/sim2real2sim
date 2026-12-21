@@ -2,7 +2,7 @@
 """【樹莓派】主程式: 拍照 -> (ROI) YOLO -> 框用 UDP 送給車上的轉接節點。不需要 ROS。
 
     樹莓派 (每台一顆相機)                                   車上電腦
-    picamera2 ─> 曝光時刻 (PTP 時間) ─> ROI ─> YOLO ─UDP─> env_cam_bridge ─> /env_cam_i/car_bbox
+    picamera2 ─> 曝光時刻 (對到主電腦的時間) ─> ROI ─> YOLO ─UDP─> env_cam_bridge ─> /env_cam_i/car_bbox
                                        ^                       │               ─> 融合
                                        └────── 融合的位置 ─UDP──┘  (/fusion_loc/odom, 20 Hz)
 

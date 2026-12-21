@@ -245,16 +245,21 @@ ros2 launch bringup_pkg collect_all.launch.py detector:=false         # 另一�
 reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpServer /v Enabled /t REG_DWORD /d 1 /f
 reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config /v AnnounceFlags /t REG_DWORD /d 5 /f
 reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config /v LocalClockDispersion /t REG_DWORD /d 0 /f
-# 跟網路對時的間隔: 預設一週 -> 17 分鐘。不然宣稱的誤差會累積到好幾秒, chrony (上限 3 s) 就不用它
-reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpClient /v SpecialPollInterval /t REG_DWORD /d 1024 /f
+# 不跟網路對時, 只用自己的時鐘當基準 (一定要做)。主電腦跟網路對時時, W32Time 會「直接跳」時鐘:
+# 2026-12-21 實測 12:18:34 跳 +1.8 s (跳完比所有網路伺服器都快 1.8 s), 12:35:22 又跳 -1.86 s。
+# 每跳一次, 8 台樹莓派和車各自在不同時間跟上, 約 30 秒內彼此差到 1.6 s (車速 0.5 m/s = 0.8 m), 融合會錯。
+# 不跳的時候 (只用自己的時鐘): 樹莓派之間 ~0.1 ms, 車 ~0.2 ms; 最壞情況 ±1-2 ms
+w32tm /config /syncfromflags:NO /update
 sc.exe config w32time start= auto
 Restart-Service w32time
-w32tm /config /update
 # 防火牆: 區網的 UDP 123 進來 (那張網卡是「公用」網路也要開)
 New-NetFirewallRule -DisplayName "NTP server (env_cam)" -Direction Inbound -Protocol UDP -LocalPort 123 -Action Allow -Profile Any
 ```
 
-確認：`w32tm /query /status`（Root Dispersion 遠小於 1 s）；然後在 WSL：
+確認：`w32tm /query /status`（Source 要是 `Local CMOS Clock`，Root Dispersion 0；如果是 `time.windows.com` 就是還在跟網路對時）；然後在 WSL：
+
+主電腦的時間跟真實時間差太多、想校正一次時（**不要在錄資料或跑融合時做**，校正那一下時鐘會跳）：`w32tm /config /syncfromflags:MANUAL /manualpeerlist:time.windows.com /update; w32tm /resync`，校正完再設回 `/syncfromflags:NO`。
+另外車上和樹莓派的 chrony 都把 `maxdistance` 放寬到 16 s（`car_time.sh` / `pinode_host.conf`），主電腦回報的誤差上限偶爾變大也不會被拒用。
 
 ```bash
 $S/pis.sh sync
@@ -272,7 +277,8 @@ car   ✔     +0.036 ms   < 5 ms    8/8            3 秒前    每 8 秒     ±1
 
 * **跟主電腦差**：這台的時鐘 − 主電腦（chrony 的估計），融合要的就是這個小。樹莓派（有線）< 1 ms、車（Wi-Fi）< 5 ms 算合格。
 * **最近 8 次有回**：8/8 = 網路穩。**最壞情況**：chrony 保證的誤差上限，很保守，實際看「跟主電腦差」。
-* 有問題時表格下面直接寫原因：連不到（ssh）、連不到主電腦的 NTP（伺服器沒開 / 防火牆）、差太多、掉封包、沒有 chrony。
+* 有問題時表格下面直接寫原因：連不到（ssh）、連不到主電腦的 NTP（伺服器沒開 / 防火牆）、收得到但不採用（主電腦回報的誤差太大，超過 `maxdistance`）、差太多、**主電腦的時鐘剛跳過**（最近一次量到的差 > 20 ms，chrony 還沒跟上）、掉封包、沒有 chrony。最壞情況超過 12 s 時會多印一行「注意」。
+* 表上全部 ✔ 只代表「這一刻」沒問題。主電腦還在跟網路對時的話，它隨時可能跳，跳的那 30 秒車上 bridge 的「延遲」會變負的或 > 500 ms（會印 WARN）。
 * `sync` 不再拿「這台電腦的時鐘」跟樹莓派比：指令在 WSL 裡跑，WSL 的時鐘跟 Windows（真正的基準）會差到 1 s，比出來沒有意義。
 
 最後的確認是車上 bridge 的「延遲」（正常 50–200 ms，見 [../car/README.md](../car/README.md)）。

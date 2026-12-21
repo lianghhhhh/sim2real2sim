@@ -7,7 +7,7 @@
     dir:/path/frames     一個資料夾的影像 (檔名有時戳就用它, 見 frame_name)
     ros:/env_cam_0/rgb   訂閱 ROS 影像 (在 Isaac 上演練: 時戳 = 影像的 header.stamp)
 
-t_ns 一律是「曝光時刻」, 跟融合節點用同一個時鐘 —— 實體系統是 PTP 校正過的系統時鐘,
+t_ns 一律是「曝光時刻」, 跟融合節點用同一個時鐘 —— 實體系統是對到主電腦 (chrony / PTP) 的系統時鐘,
 Isaac 演練時是模擬時間。
 """
 from __future__ import annotations

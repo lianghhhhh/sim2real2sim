@@ -4,7 +4,7 @@
 #
 #     sudo bash src/env_cam/car/setup/car_time.sh 192.168.1.10        # 主電腦的 IP
 #
-# Wi-Fi 上 chrony 通常 1~5 ms (車速 1 m/s = 1~5 mm)。重跑沒關係。
+# Wi-Fi 上 chrony 通常 1~5 ms (車速 1 m/s = 1~5 mm)。重跑沒關係 (會先刪掉上次加的那段)。
 set -euo pipefail
 MAIN_PC="${1:?用法: sudo bash car_time.sh <主電腦 IP>}"
 [ "$(id -u)" = 0 ] || { echo "要用 sudo 跑"; exit 1; }
@@ -24,6 +24,9 @@ cat >> "$CONF" <<EOF
 # >>> env_cam (setup/car_time.sh)
 server $MAIN_PC iburst prefer minpoll 2 maxpoll 4
 makestep 0.1 3
+# Windows (W32Time) 跟網路對時後回報的 root dispersion 會到好幾秒, 超過預設 maxdistance 3 秒
+# 車就不採用主電腦 (sources 顯示 ^?)。跟樹莓派 (pinode_host.conf) 一樣放寬到 16 秒
+maxdistance 16.0
 # <<< env_cam
 EOF
 systemctl restart chrony

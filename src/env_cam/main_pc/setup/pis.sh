@@ -73,6 +73,12 @@ each() {  # each 'cmd' names... (平行跑, 輸出前面加名字)
     done
     wait
 }
+sudo_failed() {  # sudo_failed 指令 log: 列出 log 裡「sudo 要密碼而失敗」的那幾台, 有才印
+    local bad
+    bad=$(grep -F '需要 sudo 密碼' "$2" | sed -nE 's/^\[([^]]+)\].*/\1/p' | sort -u | tr '\n' ' ')
+    [ -n "$bad" ] && echo "!! 這幾台 sudo 要密碼而失敗: ${bad}-> pis.sh $1 ${bad% }"
+    return 0
+}
 # ---- 借主電腦的網路: 主電腦開 net_proxy.py (只聽 127.0.0.1), ssh -R 接到遠端的 127.0.0.1:RPORT ----
 PROXY_PID=
 proxy_up() {
@@ -153,8 +159,8 @@ EOF
 start)
     m="${1:?start preview|detect|record [名字...]}"; shift; check_mode "$m"
     [ "$PI_PTP" = on ] && echo "(每台要等 PTP 對上, 最多 90 s; 8 台同時進行)"
-    each "$RSH start $m" "$@"
-    echo "sudo 要密碼而失敗的那幾台: pis.sh start-tty $m <名字>" ;;
+    out=$(mktemp); each "$RSH start $m" "$@" | tee "$out"
+    sudo_failed "start-tty $m" "$out"; rm -f "$out" ;;
 start-tty)
     m="${1:?start-tty preview|detect|record [名字...]}"; shift; check_mode "$m"
     for n in $(targets "$@"); do echo "===== $n"; ssh -t "${SSH_OPTS[@]}" "$(dest "$n")" "$RSH start $m"; done ;;
@@ -162,8 +168,8 @@ switch)
     m="${1:?switch preview|detect|record [名字...]}"; shift; check_mode "$m"
     each "$RSH switch $m" "$@" ;;
 stop)
-    each "$RSH stop" "$@"
-    echo "sudo 要密碼而失敗的那幾台: pis.sh stop-tty <名字>" ;;
+    out=$(mktemp); each "$RSH stop" "$@" | tee "$out"
+    sudo_failed stop-tty "$out"; rm -f "$out" ;;
 stop-tty)
     for n in $(targets "$@"); do echo "===== $n"; ssh -t "${SSH_OPTS[@]}" "$(dest "$n")" "$RSH stop"; done ;;
 status)

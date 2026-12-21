@@ -120,7 +120,7 @@ $S/pis.sh net-shell car                                             # 【主電�
 sudo -E bash ~/sim2real2sim/src/env_cam/car/setup/car_time.sh 192.168.76.2   # 主電腦的 IP; -E 才會帶著 proxy
 ```
 
-裝 chrony（會順便移除 `systemd-timesyncd`），把網路上的 NTP 來源註解掉，只留主電腦。
+裝 chrony（會順便移除 `systemd-timesyncd`），把網路上的 NTP 來源註解掉，只留主電腦，並把 `maxdistance` 放寬到 16 s（跟樹莓派一樣；Windows 回報的誤差上限可能到好幾秒，預設 3 s 會被拒用，`chronyc sources` 顯示 `^?`）。已經有車上的 chrony 也能直接重跑，車有沒有外網都可以。
 結束時印 `chronyc tracking`：Reference ID 要是主電腦，System time 在幾 ms 以內。原本的設定備份在 `/etc/chrony/chrony.conf.env_cam_backup`。
 之後在主電腦 `$S/pis.sh sync` 的表裡 `car` 那一行要是 ✔（< 5 ms）。
 
