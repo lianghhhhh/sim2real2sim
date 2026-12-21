@@ -9,17 +9,19 @@
 #   ~/env_cam/env_cam.sh stop              全部停掉, 系統的對時服務還原, 相機還給別人
 #   ~/env_cam/env_cam.sh status            在跑嗎? 什麼模式? 對時狀況? 最新一行狀態
 #   ~/env_cam/env_cam.sh logs              看程式輸出 (Ctrl-C 離開, 程式繼續跑)
-#   ~/env_cam/env_cam.sh sync              看 PTP 對時的輸出
+#   ~/env_cam/env_cam.sh sync              看對時的詳細輸出 (PTP 或 chrony)
 #
 # start 做的事:
 #   1. 檢查相機有沒有被別人的程式佔著
-#   2. 對時 (要 sudo): 暫停系統的 systemd-timesyncd / chrony, 背景跑 ptp4l + phc2sys 跟主電腦對時,
+#   2. 對時:
+#      PTP=off (現在用的): 不動系統, 用這台本來的 chrony (已經設成跟主電腦對), 只檢查它對上了沒有。不用 sudo。
+#      PTP=on: (要 sudo) 暫停系統的 systemd-timesyncd / chrony, 背景跑 ptp4l + phc2sys 跟主電腦對時,
 #      等到對上 (最多 90 s)。stop 時把暫停的服務開回來。
 #   3. 背景跑 env_cam_pi.pi_main (nohup, ssh 斷了也繼續跑), 輸出在 ~/env_cam/logs/pi_main.log
 #
 # 設定在 ~/env_cam/env_cam.conf (pis.sh deploy 依主電腦的 pis.conf 產生):
 #   NAME=cam0  BRIDGE=192.168.1.50  EXTRA_ARGS="--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320"  IFACE=eth0  PTP=on
-# PTP=off: 不對時 (沒有 sudo 時只能這樣, 但時戳就只準到系統時鐘的程度, 不建議)。
+# PTP=off: 不跑 PTP, 時戳的準度 = 系統本來的對時 (chrony 跟主電腦對, 有線約 0.1 ms, 夠用)。
 set -u
 ROOT="${ENV_CAM_ROOT:-$HOME/env_cam}"
 CONF="$ROOT/env_cam.conf"
@@ -83,8 +85,23 @@ cpu_hogs() {
         'NR > 1 && $1 != me && $3 >= 50 { printf "   PID %s  %s  %s%%  ", $1, $2, $3; for (i = 4; i <= NF && i < 8; i++) printf "%s ", $i; print "" }'
 }
 
+# 系統 chrony 對時的一行摘要 (PTP=off 時用)。回傳 0 = 對上了 (< 1 ms)
+chrony_check() {
+    local c
+    c=$(chronyc -n -c tracking 2>/dev/null) || { say "!! 對時: 這台沒有 chrony 在跑 —— 時戳只有系統時鐘的準度, 融合可能對不上"; return 1; }
+    # CSV: 2 = 對的伺服器, 5 = System time (秒, 負 = 本機比較快), 14 = Leap status
+    echo "$c" | awk -F, -v who="[env_cam${NAME:+ $NAME}]" '{
+        ms = -$5 * 1000; a = (ms < 0 ? -ms : ms)
+        if ($14 == "Not synchronised" || $2 == "" || $2 == "0.0.0.0") {
+            printf "%s !! 對時: chrony 還沒對上任何伺服器 (chronyc sources 看看) —— 時戳可能不準, 程式照樣開\n", who; exit 1 }
+        if (a < 1)       printf "%s 對時 OK: 跟 %s 差 %+.3f ms (用系統的 chrony, 不跑 PTP)\n", who, $2, ms
+        else if (a < 10) printf "%s 對時普通: 跟 %s 差 %+.1f ms (要 < 1 ms; 剛對上的話等 1 分鐘會好)\n", who, $2, ms
+        else           { printf "%s !! 對時差太多: 跟 %s 差 %+.0f ms —— 融合會對不上 (主電腦 pis.sh sync 看)\n", who, $2, ms; exit 1 }
+    }'
+}
+
 ptp_start() {
-    [ "$PTP" = on ] || { say "PTP=off, 不對時"; return 0; }
+    [ "$PTP" = on ] || { chrony_check; return 0; }
     if alive_any "$RUN/ptp4l.pid"; then say "PTP 已經在跑"; return 0; fi
     need_sudo || return 1
     # 暫停系統的對時服務 (會跟 PTP 搶時鐘), 記下來 stop 時還原
@@ -203,15 +220,20 @@ status)
     if alive_any "$RUN/ptp4l.pid"; then
         f="$LOG/phc2sys.log"; [ -f "$f" ] || f="$LOG/ptp4l.log"
         say "PTP 在跑: $(grep -E 'offset' "$f" 2>/dev/null | tail -1)"
-    else say "PTP 沒在跑"; fi
+    elif [ "$PTP" = on ]; then say "PTP 沒在跑 (start 時才會開)"
+    else chrony_check; fi
     [ -s "$RUN/paused_services" ] && say "暫停中的系統服務: $(tr '\n' ' ' < "$RUN/paused_services")"
     l=$(grep -E 'fps|結束|Error|錯誤|!!' "$LOG/pi_main.log" 2>/dev/null | tail -1); [ -n "$l" ] && say "最新: $l"
     exit 0 ;;
 logs)
     tail -n 30 -f "$LOG/pi_main.log" ;;
 sync)
-    tail -n 5 "$LOG/ptp4l.log" 2>/dev/null; tail -n 5 "$LOG/phc2sys.log" 2>/dev/null
-    echo "phc2sys (或軟體時戳時的 ptp4l) 的 offset 要在 ±幾千 ns 以內, s2 = 已鎖定" ;;
+    if [ "$PTP" = on ]; then
+        tail -n 5 "$LOG/ptp4l.log" 2>/dev/null; tail -n 5 "$LOG/phc2sys.log" 2>/dev/null
+        echo "phc2sys (或軟體時戳時的 ptp4l) 的 offset 要在 ±幾千 ns 以內, s2 = 已鎖定"
+    else
+        chrony_check; chronyc -n sources 2>/dev/null
+    fi ;;
 *)
     sed -n '2,24p' "$0" ;;
 esac

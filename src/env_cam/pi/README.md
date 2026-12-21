@@ -5,14 +5,14 @@
 **樹莓派和相機是跟別人共用的**，所以：
 
 * 不裝開機自動啟動的服務，**每次要用就 `start`，用完 `stop`**。
-* 不改系統設定：只裝到你的 `~/env_cam`。對時只在你的程式跑的時候暫時接管，`stop` 時還原。
+* 不改系統設定：只裝到你的 `~/env_cam`。對時用樹莓派本來的 chrony（已經設成跟主電腦 192.168.76.2 對），不動它（`PTP=off`，現在用的）；`PTP=on` 時才會在程式跑的時候暫時接管，`stop` 時還原。
 
 ## 樹莓派上需要什麼
 
 | 東西 | 從哪來 | 裝在哪 |
 |---|---|---|
 | picamera2、OpenCV、numpy、PyYAML | Raspberry Pi OS 的 apt 套件（通常已經內建，缺的 `pi_install.sh` 會補） | 系統 |
-| linuxptp（`ptp4l`、`phc2sys`） | apt | 系統（只是裝著，沒有在跑） |
+| linuxptp（`ptp4l`、`phc2sys`） | apt | 系統（只是裝著，`PTP=on` 才會用） |
 | onnxruntime | pip，裝在自己的 venv | `~/env_cam/venv` |
 | 這個資料夾的 `env_cam_pi/` | 主電腦 `pis.sh deploy` | `~/env_cam/env_cam_pi` |
 | 相機 / 車型的幾何模型（`car_loc_multicam`、`car_loc_camera` 的 Python 檔，沿用原本的） | 同上 | `~/env_cam/src/` |
@@ -24,10 +24,10 @@
 
 ```
 GS 相機 ──> 1. 拍照 (1456x1088, 固定 3 ms 短曝光)
-            2. 蓋時戳: 曝光那一刻, 用 PTP 對過的時鐘 (跟主電腦差 µs)
+            2. 蓋時戳: 曝光那一刻, 用對過時的系統時鐘 (chrony 跟主電腦差 < 0.1 ms)
             3. 決定看哪裡 (ROI): 用車上回送的「車大概在哪」+ 這台相機的內外參 + 車型,
                算出車在畫面的位置, 裁一塊 (預測框 x roi-scale) 縮成模型的輸入大小。
-               實體車: real_car_v1_320.onnx, 視窗約 720 px 縮成 320x320, 車約 40 px
+               實體車: real_car_v2_320.onnx, 視窗約 720 px 縮成 320x320, 車約 40 px
                (Isaac 演練: 512x512, 車約 28 px)。還沒有位置、或相機還沒校正時看整張
             4. YOLO (onnxruntime, Pi 5 的 CPU; 320 約 30 ms, 512 約 73 ms) -> 車的框 (像素)
             5. UDP 送給車上: {相機名字, 曝光時刻, 框}    約 200 bytes; 沒看到車也送空的
@@ -53,35 +53,39 @@ GS 相機 ──> 1. 拍照 (1456x1088, 固定 3 ms 短曝光)
 ~/env_cam/env_cam.sh start preview   # 只開相機 + 預覽網頁 (對焦、拍校正照片)
 ~/env_cam/env_cam.sh start detect    # 平常: 1-5 步
 ~/env_cam/env_cam.sh start record    # detect + 每秒存 2 張照片 (訓練 YOLO)
-~/env_cam/env_cam.sh switch detect   # 換模式 (對時不斷)
-~/env_cam/env_cam.sh status          # 在跑嗎? 什麼模式? PTP offset?
+~/env_cam/env_cam.sh switch detect   # 換模式 (只重開程式)
+~/env_cam/env_cam.sh status          # 在跑嗎? 什麼模式? 對時 OK 嗎?
 ~/env_cam/env_cam.sh logs            # 看輸出 (Ctrl-C 離開, 程式繼續跑)
-~/env_cam/env_cam.sh stop            # 用完一定要: 程式停掉 (相機還給別人), PTP 停掉, 系統對時服務開回來
+~/env_cam/env_cam.sh stop            # 用完一定要: 程式停掉 (相機還給別人); PTP=on 時還會停 PTP、系統對時服務開回來
 ```
 
 `start` 做三件事：
 
 1. 檢查相機有沒有被別人的程式佔著。有的話會列出是誰，然後不啟動。
-2. 對時（要 sudo）：暫停系統的 `systemd-timesyncd` / `chrony`，在背景跑 `ptp4l` + `phc2sys` 跟主電腦對時，等它對上（最多 90 s）。
+2. 對時：
+   * `PTP=off`（現在用的）：不動系統，只檢查樹莓派本來的 chrony 對上了沒有，印一行，例如
+     `[env_cam cam0] 對時 OK: 跟 192.168.76.2 差 +0.014 ms (用系統的 chrony, 不跑 PTP)`。
+     差 1–10 ms 印「對時普通」，> 10 ms 或沒對上任何伺服器印 `!!`（程式照樣開）。不用 sudo。
+   * `PTP=on`（要 sudo）：暫停系統的 `systemd-timesyncd` / `chrony`，在背景跑 `ptp4l` + `phc2sys` 跟主電腦對時，等它對上（最多 90 s）。
 3. 在背景跑 `env_cam_pi.pi_main`（`nohup`：ssh 斷線也會繼續跑）。輸出寫在 `~/env_cam/logs/pi_main.log`。
 
 主電腦的 `pis.sh start / switch / stop / status` 只是幫你 ssh 進 8 台跑這支。
 
-設定檔 `~/env_cam/env_cam.conf` 是 `pis.sh deploy` 依照主電腦的 `pis.conf` 產生的：`NAME`（`cam0`–`cam7`，要跟 `env_cameras_real.yaml` 的 name 一樣，見 [../README.md](../README.md)）、`BRIDGE`（車的 IP）、`EXTRA_ARGS`（fps、曝光、ROI、`--rotate`）、`IFACE`、`PTP`。
+設定檔 `~/env_cam/env_cam.conf` 是 `pis.sh deploy` 依照主電腦的 `pis.conf` 產生的：`NAME`（`cam0`–`cam7`，要跟 `env_cameras_real.yaml` 的 name 一樣，見 [../README.md](../README.md)）、`BRIDGE`（車的 IP）、`EXTRA_ARGS`（fps、曝光、ROI、`--rotate`）、`IFACE`、`PTP`（= `pis.conf` 的 `PI_PTP`）。
 **不要手改它**，下次 `deploy` 會被蓋掉；要改參數就改主電腦的 `pis.conf`，再 `pis.sh deploy` + `pis.sh switch <模式>`。
 
 | `env_cam.sh` 子指令 | 說明 |
 |---|---|
 | `start preview\|detect\|record` | 檢查相機 → 對時 → 背景開程式。`preview` 不跑 YOLO；`record` 另外存照片到 `~/env_cam/records/` |
-| `switch <模式>` | 只重開程式，PTP 不斷（改了參數、換了模型也用它） |
-| `stop` | 程式停掉（相機還給別人）、PTP 停掉、暫停的系統對時服務開回來。**用完一定要做** |
-| `status` | 在跑嗎、什麼模式、PTP offset、最新一行狀態 |
+| `switch <模式>` | 只重開程式，對時不動（改了參數、換了模型也用它） |
+| `stop` | 程式停掉（相機還給別人）；`PTP=on` 時還會停 PTP、把暫停的系統對時服務開回來。**用完一定要做** |
+| `status` | 在跑嗎、什麼模式、對時結果（同上面那一行）、最新一行狀態 |
 | `logs` | `tail -f ~/env_cam/logs/pi_main.log`（Ctrl-C 離開，程式繼續跑） |
-| `sync` | 看 `ptp4l` / `phc2sys` 的最後幾行：offset 要在 ±幾千 ns、`s2` = 已鎖定 |
+| `sync` | `PTP=off`：對時結果 + `chronyc sources`（要有 `^* 192.168.76.2`）。`PTP=on`：`ptp4l` / `phc2sys` 的最後幾行，offset 要在 ±幾千 ns、`s2` = 已鎖定 |
 
-`start` 時如果有別的程式吃掉很多 CPU（例如 cam5 上的 `skeleton-edge-node.service` 約 2.3 核），會印警告：YOLO 會變慢，`pis.conf` 的 `PI_EXTRA_ARGS` 加 `--threads 2`。
+`start` 時如果有別的程式吃掉很多 CPU，會印警告：YOLO 會變慢，`pis.conf` 的 `PI_EXTRA_ARGS` 加 `--threads 2`。
 
-樹莓派上的資料夾：`~/env_cam/logs/`（`pi_main.log`、`ptp4l.log`、`phc2sys.log`）、`snaps/`（預覽網頁存的 PNG）、`records/`（錄影的 JPEG）、`run/`（PID 與狀態）。
+樹莓派上的資料夾：`~/env_cam/logs/`（`pi_main.log`；`PTP=on` 時還有 `ptp4l.log`、`phc2sys.log`）、`snaps/`（預覽網頁存的 PNG）、`records/`（錄影的 JPEG）、`run/`（PID 與狀態）。
 
 ## `pi_main` 的參數
 
@@ -141,7 +145,7 @@ PYTHONPATH=$PWD:$PWD/src/car_loc_multicam:$PWD/src/car_loc_camera venv/bin/pytho
 ```bash
 cd src/env_cam/pi
 python3 -m env_cam_pi.pi_main --name cam0 --source opencv:0 --bridge 127.0.0.1      # 筆電鏡頭
-python3 -m env_cam_pi.pi_main --name cam0 --source video:drive.mkv --model ../models/real_car_v1_320.onnx \
+python3 -m env_cam_pi.pi_main --name cam0 --source video:drive.mkv --model ../models/real_car_v2_320.onnx \
     --roi-scale 8 --roi-min 320                                                       # 錄好的影片
 python3 -m env_cam_pi.pi_main --name cam0 --source dir:照片資料夾 --backend blob      # 一資料夾照片, 不用模型
 ```
@@ -165,5 +169,5 @@ python3 -m env_cam_pi.pi_main --name cam0 --source dir:照片資料夾 --backend
 | `env_cam_pi/preview.py` | 預覽網頁（串流可調大小 / fps，多人共用同一份壓縮） |
 | `env_cam_pi/common.py` | 時戳換算（`SensorTimestamp` → 系統時鐘）、找幾何模型與設定檔 |
 | `env_cam_pi/udp_protocol.py` | UDP 訊息格式。**跟 `car/env_cam_car/udp_protocol.py` 必須一模一樣** |
-| `setup/pi_install.sh` | 安裝（一台一次）：補裝缺的套件、建 `~/env_cam` 與 venv、產生 PTP 設定檔。**不改系統設定** |
+| `setup/pi_install.sh` | 安裝（一台一次）：補裝缺的套件、建 `~/env_cam` 與 venv、產生 PTP 設定檔（`PTP=on` 才用）。**不改系統設定** |
 | `setup/env_cam.sh` | 每次的 start / stop（部署成 `~/env_cam/env_cam.sh`） |

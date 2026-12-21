@@ -12,7 +12,7 @@
 #   pis.sh stop [名字...]                 全部停掉, 相機與系統對時服務還原 —— 用完一定要做
 #   pis.sh status [名字...]               在跑嗎? 什麼模式? PTP offset? 最新狀態
 #   pis.sh logs 名字                      看那台的輸出 (Ctrl-C 離開, 程式繼續跑)
-#   pis.sh sync [名字...]                 PTP 狀態 + 跟這台電腦的時鐘差 (抓大錯) + 車上的 chrony
+#   pis.sh sync [名字...]                 對時檢查: 每台 (+ 車) 跟主電腦差多少、合不合格 (chrony 模式整理成一張表)
 #   pis.sh snap [資料夾 [名字...]]        每台存一張全解析度 PNG 下載回來 (外參用; 要在跑的狀態)
 #   pis.sh view [scale [fps]]             產生 8 格總覽網頁 (每台的預覽串流 + 狀態), 用瀏覽器開; 預設 0.25 倍、2 fps
 #   pis.sh fetch-snaps [資料夾 [名字...]]  預覽網頁存的照片 (內參棋盤格) 拉回來, 每台一個子資料夾
@@ -40,14 +40,14 @@ RSH="~/$RDIR/env_cam.sh"
 declare -A IP USR
 NAMES=()
 PI_USER=pi; BRIDGE=; CAR_USER=; CAR_REPO=; MAIN_PC=; MODEL=src/car_loc_camera/resource/best.onnx
-PI_EXTRA_ARGS=; PI_IFACE=eth0
+PI_EXTRA_ARGS=; PI_IFACE=eth0; PI_PTP=on
 while read -r line; do
     line="${line%%#*}"
     read -r a b c _ <<< "$line"
     [[ -z "${a:-}" ]] && continue
     if [[ "$a" == *=* ]]; then
         k="${line%%=*}"; k="${k// /}"; v="${line#*=}"; v="${v%"${v##*[! ]}"}"
-        case "$k" in PI_USER|BRIDGE|CAR_USER|CAR_REPO|MAIN_PC|MODEL|PI_EXTRA_ARGS|PI_IFACE) printf -v "$k" '%s' "$v";; esac
+        case "$k" in PI_USER|BRIDGE|CAR_USER|CAR_REPO|MAIN_PC|MODEL|PI_EXTRA_ARGS|PI_IFACE|PI_PTP) printf -v "$k" '%s' "$v";; esac
     else
         IP[$a]="$b"; USR[$a]="${c:-}"; NAMES+=("$a")
     fi
@@ -89,7 +89,8 @@ tunnel_opts() {  # 設好 RPORT 與 TUN (ssh 參數)。遠端 port 隨機, 避�
     RPORT=$(( 40000 + RANDOM % 9000 ))
     TUN=(-o ExitOnForwardFailure=yes -R "$RPORT:127.0.0.1:$LPORT")
 }
-remote_online() { on "$1" 'curl -s -m 6 -o /dev/null https://pypi.org/simple/' 2>/dev/null; }
+# 只送 HEAD: /simple/ 是 PyPI 全部套件的清單 (幾十 MB), 整頁下載 6 s 內抓不完, 有外網也會被當成沒有
+remote_online() { on "$1" 'curl -sfI -m 6 -o /dev/null https://pypi.org/simple/pip/' 2>/dev/null; }
 
 check_mode() { case "$1" in preview|detect|record) ;; *) echo "模式只有 preview | detect | record"; exit 1;; esac; }
 
@@ -142,7 +143,7 @@ NAME=$n
 BRIDGE=$BRIDGE
 EXTRA_ARGS="$PI_EXTRA_ARGS"
 IFACE=$PI_IFACE
-PTP=on
+PTP=$PI_PTP
 EOF
         echo "[$n] 部署完成 ($(basename "$MODEL"))。正在跑的話要 switch 一次才會用新的程式 / 設定" \
             || echo "[$n] 部署失敗"
@@ -151,7 +152,7 @@ EOF
     wait ;;
 start)
     m="${1:?start preview|detect|record [名字...]}"; shift; check_mode "$m"
-    echo "(每台要等 PTP 對上, 最多 90 s; 8 台同時進行)"
+    [ "$PI_PTP" = on ] && echo "(每台要等 PTP 對上, 最多 90 s; 8 台同時進行)"
     each "$RSH start $m" "$@"
     echo "sudo 要密碼而失敗的那幾台: pis.sh start-tty $m <名字>" ;;
 start-tty)
@@ -170,6 +171,21 @@ status)
 logs)
     n="${1:?logs 名字}"; ssh -t "${SSH_OPTS[@]}" "$(dest "$n")" "$RSH logs" ;;
 sync)
+    if [ "$PI_PTP" != on ]; then
+        # chrony 模式: 每台 (+ 車) 收 chronyc 的 CSV 輸出, 整理成一張表
+        tmp=$(mktemp -d)
+        for n in $(targets "$@"); do
+            ( on "$n" 'chronyc -n -c tracking; chronyc -n -c sources' > "$tmp/$n.txt" 2>&1 ) &
+        done
+        if [ $# -eq 0 ] && [ -n "$CAR_USER" ] && [ -n "$BRIDGE" ]; then
+            ( ssh "${SSH_OPTS[@]}" -o BatchMode=yes "$CAR_USER@$BRIDGE" 'chronyc -n -c tracking; chronyc -n -c sources' \
+                > "$tmp/car.txt" 2>&1 ) &
+        fi
+        wait
+        python3 "$ENVC/main_pc/tools/chrony_report.py" --ref "$MAIN_PC" "$tmp"
+        rm -rf "$tmp"
+        exit 0
+    fi
     each "$RSH sync 2>/dev/null | grep -E 'offset' | tail -1" "$@"
     echo "offset (ns) 要在 ±幾千以內、s2 = 已鎖定; 沒有輸出 = 那台沒在跑 (start) 或主電腦的 ptp4l 沒開"
     # 直接比時鐘, 只抓大錯: 例如「PTP 對上了但差 37 s」(TAI/UTC 弄錯) 或根本沒在對時。

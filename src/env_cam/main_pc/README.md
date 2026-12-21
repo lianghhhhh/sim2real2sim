@@ -1,13 +1,13 @@
 # env_cam/main_pc — 【主電腦】的腳本與校正工具（不是 ROS package）
 
-主電腦在**執行時**只做一件事：當時間基準（PTP 給樹莓派、chrony 給車）。
+主電腦在**執行時**只做一件事：當時間基準（Windows 的 NTP 伺服器；樹莓派和車都用 chrony 跟它對，見第 7 節）。
 其他都是**架設時**用的：管理 8 台樹莓派、看畫面、校正、訓練 YOLO。
 
 ## 主電腦在做什麼
 
 | 什麼時候 | 做什麼 | 用哪個 |
 |---|---|---|
-| 一直（開機自動） | PTP 主時鐘 → 8 台樹莓派；chrony server → 車 | `setup/main_pc_time.sh` 裝好的 systemd 服務 |
+| 一直（開機自動） | NTP 伺服器 → 8 台樹莓派、車（都用 chrony） | Windows 的 W32Time（第 7 節設一次）。Linux 主電腦 + PTP 的話是 `setup/main_pc_time.sh` |
 | 每次用 / 架設 | 一次操作 8 台樹莓派（透過 ssh）：安裝、部署、**start / switch / stop**、看狀態、檢查對時、收照片 | `setup/pis.sh`（設定在 `setup/pis.conf`） |
 | 跑的時候 | 8 台的畫面一起看（瀏覽器，直接連樹莓派，不經過車） | `setup/pis.sh view` → `tools/pis_view.py` |
 | 校正 | 棋盤格 → 內參；捲尺 + 車量標記點 → 地圖座標；點照片上的標記點 → 外參 | `tools/calib_intrinsics.py`、`tools/markers_to_map.py`、`tools/click_markers.py`、`tools/calib_extrinsics.py` |
@@ -29,11 +29,12 @@ T=src/env_cam/main_pc/tools
 |---|---|---|
 | `cam0 192.168.76.10` … `cam7 192.168.76.17` | | 每行 `名字 IP [帳號]`。名字 = 相機位置（= `config/env_cameras_real.yaml` 的 name），見 [../README.md](../README.md) |
 | `PI_USER` | `pi` | 樹莓派的帳號（每行第三欄可以個別指定） |
-| `BRIDGE` / `CAR_USER` / `CAR_REPO` | `192.168.76.111` / `kros` / `/home/kros/sim2real2sim` | 車的 IP（樹莓派把框送到這裡）、帳號、車上 repo 的位置（`car-sync` 用） |
-| `MAIN_PC` | `192.168.76.100` | 主電腦（PTP / chrony 的基準） |
-| `PI_IFACE` | `eth0` | 樹莓派接交換器的網卡（PTP 用） |
-| `PI_EXTRA_ARGS` | `--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320` | 每台 `pi_main` 都加的參數，全部參數見 [../pi/README.md](../pi/README.md)。相機倒裝後加 `--rotate 180` |
-| `MODEL` | `src/env_cam/models/real_car_v1_320.onnx` | 部署到樹莓派的 YOLO 模型 |
+| `BRIDGE` / `CAR_USER` / `CAR_REPO` | `192.168.76.111` / `scream` / `/home/scream/sim2real2sim` | 車的 IP（樹莓派把框送到這裡）、帳號、車上 repo 的位置（`car-sync` 用） |
+| `MAIN_PC` | `192.168.76.2` | 主電腦 = 時間基準（`pis.sh sync` 檢查大家是不是對它） |
+| `PI_PTP` | `off` | `off`：樹莓派用系統本來的 chrony 對主電腦，不跑 PTP，`start` / `stop` 不用 sudo。`on`：`start` 時暫停系統對時、跑 `ptp4l` 跟主電腦對（要 Linux 主電腦跑 `main_pc_time.sh`、要 sudo） |
+| `PI_IFACE` | `eth0` | 樹莓派接交換器的網卡（`PI_PTP=on` 才用到） |
+| `PI_EXTRA_ARGS` | `--fps 20 --exposure-us 3000 --roi-scale 8 --roi-min 320 --rotate 180` | 每台 `pi_main` 都加的參數，全部參數見 [../pi/README.md](../pi/README.md)。`--rotate 180` = 相機倒裝 |
+| `MODEL` | `src/env_cam/models/real_car_v2_320.onnx` | 部署到樹莓派的 YOLO 模型（說明見 [../README.md](../README.md) 的 `models/`） |
 
 改了之後要 `$S/pis.sh deploy` + `$S/pis.sh switch <模式>` 才會生效。
 
@@ -46,13 +47,13 @@ T=src/env_cam/main_pc/tools
 | `ping` | 哪幾台連得到 |
 | `setup [名字...]` | 第一次：把 `pi/setup/pi_install.sh` 送過去跑（只裝到 `~/env_cam`，不改系統設定）。樹莓派沒外網的話，自動用 ssh 通道借主電腦的網路 |
 | `deploy [名字...]` | 程式（`pi/`）+ 共用設定（`config/`）+ 模型 + `env_cam.sh` + `env_cam.conf` → `~/env_cam`。**先檢查名字都在 `env_cameras_real.yaml` 裡**，不一致就停（`PIS_FORCE=1` 硬部署）。正在跑的要 `switch` 一次才會用新的 |
-| `start <模式> [名字...]` | 模式 `preview`（只開相機 + 預覽）、`detect`（平常）、`record`（detect + 存照片）。每台等 PTP 對上（最多 90 s），8 台同時進行 |
-| `start-tty <模式> [名字...]` | sudo 要密碼的那幾台：一台一台問密碼 |
-| `switch <模式> [名字...]` | 換模式（PTP 不斷） |
-| `stop [名字...]` / `stop-tty` | 全部停掉，相機與系統對時服務還原。**用完一定要做**（樹莓派是共用的） |
-| `status [名字...]` | 在跑嗎、什麼模式、PTP offset、最新狀態 |
+| `start <模式> [名字...]` | 模式 `preview`（只開相機 + 預覽）、`detect`（平常）、`record`（detect + 存照片）。8 台同時進行；每台印一行對時結果（`PI_PTP=on` 時改成等 PTP 對上，最多 90 s） |
+| `start-tty <模式> [名字...]` | `PI_PTP=on` 又要 sudo 密碼時：一台一台問密碼 |
+| `switch <模式> [名字...]` | 換模式（只重開程式） |
+| `stop [名字...]` / `stop-tty` | 程式停掉、相機還給別人（`PI_PTP=on` 時還會停 PTP、把系統對時服務開回來）。**用完一定要做**（樹莓派是共用的） |
+| `status [名字...]` | 在跑嗎、什麼模式、對時結果、最新狀態 |
 | `logs 名字` | 看那台 `pi_main` 的輸出（Ctrl-C 離開，程式繼續跑） |
-| `sync [名字...]` | PTP offset + 每台跟主電腦的時鐘差（只抓 > 0.5 s 的大錯）+ 車上的 chrony |
+| `sync [名字...]` | 對時檢查：每台（沒給名字時加上車）跟主電腦差多少、合不合格，整理成一張表（`tools/chrony_report.py`），見第 7 節。`PI_PTP=on` 時是 PTP offset + 時鐘差 |
 | `view [scale [fps]]` | 產生 8 格總覽網頁 `car_run_data/env_cam/pis_view.html`（預設 0.25 倍、2 fps），見下面 |
 | `snap [資料夾 [名字...]]` | 每台存一張全解析度 PNG 下載回來（外參用；要在跑的狀態）。預設 `car_run_data/env_cam/snaps` |
 | `fetch-snaps [資料夾 [名字...]]` / `clear-snaps` | 預覽網頁存的照片（內參棋盤格）拉回來，每台一個子資料夾 / 清掉樹莓派上的 |
@@ -69,7 +70,8 @@ T=src/env_cam/main_pc/tools
 ```bash
 $S/pis.sh start preview            # 任何模式都有預覽; 已經在跑就不用
 $S/pis.sh view                     # 或 view 0.5 4 (大一點、快一點)
-xdg-open car_run_data/env_cam/pis_view.html
+xdg-open car_run_data/env_cam/pis_view.html                                   # Linux
+explorer.exe "$(wslpath -w car_run_data/env_cam/pis_view.html)"              # Windows + WSL (WSL 裡沒有瀏覽器, xdg-open 會失敗)
 ```
 
 每格是那台的即時畫面（黃 = ROI、藍 = 預測框、綠 = YOLO），下面是 fps、模式、推論時間、框數、曝光、增益、有沒有收到融合位置。點畫面開那台的完整預覽頁（對焦用）。沒在跑的那台每 3 秒重試。
@@ -232,21 +234,65 @@ ros2 launch bringup_pkg collect_all.launch.py detector:=false         # 另一�
 用的是 Isaac 的相機設定（名字 `env_cam_0`…）、車型和模型，跟實體一樣的 ROI / YOLO / UDP / bridge 程式。預覽網頁 `http://localhost:8080`–`8087`。
 環境變數：`N`（台數，預設 8）、`FPS`（15）、`BACKEND`（auto）、`ODOM`（`/fusion_loc/odom`）、`USE_SIM_TIME`（true）、`CAMS` / `CAR` / `MODEL`（換設定檔、車型、模型）。
 
-### 7. 對時：`setup/main_pc_time.sh`（一次性，報告第 2.3 節）
+### 7. 對時（一次性，報告第 2.3 節）
+
+**現在的做法（2026-12-21 起）**：主電腦（Windows，192.168.76.2）用內建的 W32Time 當 NTP 伺服器；8 台樹莓派本來的 chrony 已經設成對它，車上用 `car/setup/car_time.sh` 設成對它。為什麼不用 PTP 見 [../README.md](../README.md) 的「對時」。
+
+主電腦開 NTP 伺服器（**系統管理員**身分的 PowerShell，做一次）：
+
+```powershell
+# 開 NTP 伺服器, 宣告自己是可靠的來源 (沒外網也照樣回答)
+reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpServer /v Enabled /t REG_DWORD /d 1 /f
+reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config /v AnnounceFlags /t REG_DWORD /d 5 /f
+reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Config /v LocalClockDispersion /t REG_DWORD /d 0 /f
+# 跟網路對時的間隔: 預設一週 -> 17 分鐘。不然宣稱的誤差會累積到好幾秒, chrony (上限 3 s) 就不用它
+reg add HKLM\SYSTEM\CurrentControlSet\Services\W32Time\TimeProviders\NtpClient /v SpecialPollInterval /t REG_DWORD /d 1024 /f
+sc.exe config w32time start= auto
+Restart-Service w32time
+w32tm /config /update
+# 防火牆: 區網的 UDP 123 進來 (那張網卡是「公用」網路也要開)
+New-NetFirewallRule -DisplayName "NTP server (env_cam)" -Direction Inbound -Protocol UDP -LocalPort 123 -Action Allow -Profile Any
+```
+
+確認：`w32tm /query /status`（Root Dispersion 遠小於 1 s）；然後在 WSL：
+
+```bash
+$S/pis.sh sync
+```
+
+```
+對時檢查: 每台的時鐘跟主電腦 (192.168.76.2) 差多少
+      結果  跟主電腦差  合格標準  最近 8 次有回  上次收到  多久對一次  最壞情況
+cam0  ✔     +0.000 ms   < 1 ms    8/8            8 秒前    每 16 秒    ±12 ms
+...
+car   ✔     +0.036 ms   < 5 ms    8/8            3 秒前    每 8 秒     ±13 ms
+
+✔ 全部 9 台都對上主電腦了。
+```
+
+* **跟主電腦差**：這台的時鐘 − 主電腦（chrony 的估計），融合要的就是這個小。樹莓派（有線）< 1 ms、車（Wi-Fi）< 5 ms 算合格。
+* **最近 8 次有回**：8/8 = 網路穩。**最壞情況**：chrony 保證的誤差上限，很保守，實際看「跟主電腦差」。
+* 有問題時表格下面直接寫原因：連不到（ssh）、連不到主電腦的 NTP（伺服器沒開 / 防火牆）、差太多、掉封包、沒有 chrony。
+* `sync` 不再拿「這台電腦的時鐘」跟樹莓派比：指令在 WSL 裡跑，WSL 的時鐘跟 Windows（真正的基準）會差到 1 s，比出來沒有意義。
+
+最後的確認是車上 bridge 的「延遲」（正常 50–200 ms，見 [../car/README.md](../car/README.md)）。
+
+**Linux 主電腦 + PTP（舊做法，保留）**：
 
 ```bash
 sudo bash src/env_cam/main_pc/setup/main_pc_time.sh enp7s0 192.168.76.0/24     # 接交換器的網卡, 區網網段
 ```
 
-裝 PTP grandmaster（`ptp4l`）+ chrony server（給車），開機自動跑。網卡沒有 PTP 硬體時戳（現在的 RTL8125 沒有）會用軟體時戳，約 10–50 µs，這個用途夠用。
+裝 PTP grandmaster（`ptp4l`）+ chrony server（給車），開機自動跑；然後 `pis.conf` 改 `PI_PTP=on`、`deploy`。網卡沒有 PTP 硬體時戳會用軟體時戳，約 10–50 µs。Windows + WSL 的主電腦用不了（WSL 的網路是 NAT，樹莓派收不到 PTP）。
 
 ## 檔案
 
 | 檔案 | 做什麼 |
 |---|---|
-| `setup/main_pc_time.sh` | 一次性設定 PTP grandmaster + chrony server |
+| `setup/main_pc_time.sh` | 一次性設定 PTP grandmaster + chrony server（Linux 主電腦、`PI_PTP=on` 時用；現在沒用） |
 | `setup/pis.sh`, `setup/pis.conf` | 一次操作 8 台樹莓派（見上面） |
 | `tools/pis_view.py` | `pis.sh view` 產生的 8 格總覽網頁 |
+| `tools/chrony_report.py` | `pis.sh sync`（chrony 模式）把每台的 `chronyc` 輸出整理成一張表 |
 | `tools/calib_intrinsics.py` | 棋盤格 → `fx fy cx cy fisheye_k` |
 | `tools/markers_to_map.py` | 捲尺量的標記點座標 → LiDAR 地圖座標 |
 | `tools/click_markers.py` | 瀏覽器裡點每張照片上的標記點 |

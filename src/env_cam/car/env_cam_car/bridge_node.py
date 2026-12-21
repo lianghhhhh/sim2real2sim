@@ -8,8 +8,9 @@
 蓋的曝光時刻, 所以融合節點 (collect_all / fusion_loc / sensor_mpc 給 `detector:=false`)
 完全不知道框是從樹莓派來的。
 
-status (每 5 s) 印每台: 每秒幾則、偵測率、**年齡** (收到時的時鐘 - 曝光時刻) 與推論時間。
-年齡就是「樹莓派的時鐘跟這台對得上嗎」的檢查: 正常是 50~200 ms (推論 + 網路);
+status (每 5 s) 印一行結論 + 每台一行的表: 每秒收到幾則、看到車的比例、**延遲**
+(收到時這台的時鐘 - 樹莓派蓋的曝光時刻)、YOLO 推論時間、看整張還是 ROI。
+延遲就是「樹莓派的時鐘跟這台對得上嗎」的檢查: 正常是 50~200 ms (推論 + 網路);
 負的或 > 0.5 s 都代表對時壞了 —— 融合的倒帶只補 rewind_horizon (0.4 s) 以內的延遲。
 
     ros2 run env_cam_car env_cam_bridge
@@ -28,6 +29,16 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 
 from .udp_protocol import DET_PORT, decode, encode_odom, split_ns
+
+
+def _w(text):
+    """終端機上的顯示寬度 (中文字佔 2 格)"""
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(c) in 'WF' else 1 for c in text)
+
+
+def _pad(text, n):
+    return text + ' ' * max(0, n - _w(text))
 
 
 class CamStat:
@@ -71,14 +82,19 @@ class EnvCamBridge(Node):
                         templ.append(c['name'])
             if templ:
                 self.get_logger().warn(
-                    f'{", ".join(templ)} 還沒校正 (calib.status template_from_isaac): 外參是 Isaac 抄來的, '
-                    '融合用它們的框算出來的位置會是錯的 —— 先跑 calib_intrinsics / calib_extrinsics')
+                    f'外參還沒校正: {" ".join(templ)} (calib.status = template_from_isaac, 位置是 Isaac 抄來的)。'
+                    '收框、對時檢查照常; 但融合用這些相機算出來的位置會是錯的, 樹莓派也不會做 ROI (只看整張)。'
+                    '校正: calib_extrinsics.py --write -> pis.sh deploy + car-sync')
+        self.templ = templ if cf else []
         self.only_known = bool(self.topics)
         self.pubs = {}
         self.stats = {}
         self.lock = threading.Lock()
         self.odom_period = 1.0 / float(g('odom_rate')) if float(g('odom_rate')) > 0 else 0.0
         self.last_odom_tx = 0.0
+        self.odom_n = 0                      # 這個 status 週期收到幾則融合位置
+        self.odom_last = -1e9
+        self.odom_topic = g('odom_topic')
         self.peer_timeout = float(g('peer_timeout'))
         self.unknown = set()
 
@@ -96,9 +112,13 @@ class EnvCamBridge(Node):
         self.th = threading.Thread(target=self._rx_loop, daemon=True)
         self.th.start()
         self.get_logger().info(
-            f'UDP :{g("det_port")} -> /env_cam_i/car_bbox'
-            + (f' (只收 {", ".join(self.topics)})' if self.only_known else ' (任何名字)')
-            + f' | {g("odom_topic")} -> 樹莓派 (回送到送框的位址) @ {g("odom_rate")} Hz')
+            f'收框: UDP :{g("det_port")} -> /env_cam_i/car_bbox'
+            + (f' (只收 {" ".join(self.topics)})' if self.only_known else ' (任何名字)')
+            + f' | 回送: {g("odom_topic")} -> 樹莓派 (ROI 用) @ {g("odom_rate"):g} Hz\n'
+            f'每 {g("status_period"):g} 秒印一張表。欄位: 收到 = 每秒收到幾張 (= 樹莓派的 fps) | '
+            '看到車 = 有框的比例 (車不在那台畫面裡時 0% 是正常的) | '
+            '延遲 = 拍照那一刻到這台收到 (正常 50-200 ms; 負的或 > 500 ms = 對時壞了) | '
+            'YOLO = 推論時間 | 看哪裡 = 整張 / ROI (只看車附近; 要外參 + 融合位置)')
 
     def _pub(self, name):
         if name not in self.pubs:
@@ -156,6 +176,8 @@ class EnvCamBridge(Node):
     # ------------------------------------------------------------------ 回送位置
     def on_odom(self, m: Odometry):
         now = time.monotonic()
+        self.odom_n += 1
+        self.odom_last = now
         if now - self.last_odom_tx < self.odom_period:
             return
         self.last_odom_tx = now
@@ -176,34 +198,74 @@ class EnvCamBridge(Node):
     # ------------------------------------------------------------------ 狀態
     def status(self):
         now = time.monotonic()
-        parts, bad = [], []
+        per = float(self.get_parameter('status_period').value)
+        rows, bad, seen, ages_all, n_ok = [], [], [], [], 0
         with self.lock:
-            items = sorted(self.stats.items())
-            for name, s in items:
+            for name, s in sorted(self.stats.items()):
                 if s.addr is None:
-                    parts.append(f'{name}: 沒收到')
+                    rows.append(('✘', name, '沒收到過 (樹莓派有 start 嗎? BRIDGE IP 對嗎?)'))
+                    bad.append(f'{name} 沒收到')
                     continue
                 if now - s.last_rx > 2.0:
-                    parts.append(f'{name}: 斷線 {now - s.last_rx:.0f} s')
+                    rows.append(('✘', name, f'斷線 {now - s.last_rx:.0f} 秒 (樹莓派停了 / 網路斷了)'))
+                    bad.append(f'{name} 斷線')
                     continue
-                per = float(self.get_parameter('status_period').value)
                 age = sorted(s.ages)[len(s.ages) // 2] if s.ages else float('nan')
-                parts.append(f'{name}: {s.n / per:.1f}/s 偵測 {100.0 * s.n_det / max(s.n, 1):.0f}% '
-                             f'年齡 {age * 1e3:.0f} ms 推論 {s.infer:.0f} ms'
-                             + (f' 掉 {s.lost}' if s.lost else ''))
-                if s.ages and (age < -0.02 or age > 0.5):
-                    bad.append(f'{name} ({s.host or s.addr[0]}) 年齡 {age * 1e3:.0f} ms')
+                det = 100.0 * s.n_det / max(s.n, 1)
+                n_roi, n_full = s.modes.get('roi', 0), s.modes.get('full', 0)
+                where = ('整張' if n_roi == 0 else 'ROI' if n_full == 0
+                         else f'ROI {100 * n_roi // (n_roi + n_full)}%')
+                ok = not (s.ages and (age < -0.02 or age > 0.5))
+                if not ok:
+                    bad.append(f'{name} 延遲 {age * 1e3:.0f} ms')
+                else:
+                    n_ok += 1
+                if det >= 50:
+                    seen.append(name)
+                if s.ages:
+                    ages_all.append(age)
+                if s.lost:
+                    where += f'  (掉 {s.lost} 張)'
+                rows.append(('✔' if ok else '✘', name, f'{s.n / per:.0f}/s', f'{det:.0f}%',
+                             f'{age * 1e3:.0f} ms', f'{s.infer:.0f} ms', where))
                 s.n = s.n_det = s.lost = 0
                 s.ages = []
                 s.modes = {}
-        if not parts:
+            n_odom, self.odom_n = self.odom_n, 0
+            n_peers = sum(1 for s in self.stats.values() if s.addr and now - s.last_rx < self.peer_timeout)
+        if not rows:
             self.get_logger().info('還沒有任何樹莓派送框過來 (檢查 pis.conf 的 BRIDGE、防火牆、樹莓派有沒有 start detect)')
             return
-        self.get_logger().info(' | '.join(parts))
+
+        n_all = len(rows)
+        head = [f'{n_ok}/{n_all} 台正常']
+        if ages_all:
+            lo, hi = round(min(ages_all) * 1e3), round(max(ages_all) * 1e3)
+            head.append(f'延遲 {lo} ms' if lo == hi else f'延遲 {lo}~{hi} ms')
+        head.append('看到車: ' + (' '.join(seen) if seen else '沒有'))
+        if now - self.odom_last < 2.0:
+            head.append(f'融合位置 {n_odom / per:.0f} Hz -> 回送 {n_peers} 台')
+        else:
+            head.append(f'沒收到融合位置 ({self.odom_topic}; 融合沒開時正常) -> 樹莓派只看整張')
+        if self.templ:
+            head.append('外參未校正')
+
+        hdr = ('', '相機', '收到', '看到車', '延遲', 'YOLO', '看哪裡')
+        w = [max(_w(r[i]) for r in rows + [hdr] if len(r) == len(hdr)) for i in range(len(hdr))]
+        lines = []
+        for r in [hdr] + rows:
+            if len(r) == 3:                       # 沒收到 / 斷線: 一句話
+                lines.append(f'  {_pad(r[0], w[0])}  {_pad(r[1], w[1])}  {r[2]}')
+            else:
+                lines.append('  ' + '  '.join(_pad(c, w[i]) for i, c in enumerate(r)).rstrip())
+        text = ('✔ ' if not bad else '✘ ') + ' | '.join(head) + '\n' + '\n'.join(lines)
         if bad:
-            self.get_logger().warn('時鐘可能沒對好: ' + ', '.join(bad)
-                                   + ' —— 正常是 50~200 ms; 負的 = 樹莓派的時鐘比這台快; '
-                                   '> 0.5 s 融合的倒帶補不回來')
+            text += ('\n  問題: ' + ', '.join(bad)
+                     + '\n  延遲正常是 50-200 ms; 負的 = 樹莓派的時鐘比這台快; > 500 ms 融合的倒帶補不回來 '
+                     '-> 主電腦跑 pis.sh sync 看對時')
+            self.get_logger().warn(text)
+        else:
+            self.get_logger().info(text)
 
     def destroy_node(self):
         self.running = False

@@ -9,73 +9,81 @@ height: 1088
 cameras:
   - name: cam0
     detection_topic: /env_cam_0/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1062.9174
+    fy: 1061.0992
+    cx: 772.746
+    cy: 596.0454
+    fisheye_k: [-0.04506662, 0.00793682, -0.00440128, 5.65e-05]
     position: [4.73, 0, 2.75]
     usd_quat_wxyz: [0.580287795, 0.404061969, 0.404061969, 0.580287795]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.161, intr_images: 32, intr_method: equidistant, intr_date: '2026-12-16 10:58', intr_src: calibration/intrinsics/pi-8f05cad53b751f50/20261216-105848.json}
   - name: cam1
     detection_topic: /env_cam_1/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1056.358
+    fy: 1054.8255
+    cx: 717.5777
+    cy: 613.4899
+    fisheye_k: [-0.04125974, 0.0078292, -0.00359514, -0.00020506]
     position: [4.73, 3.19, 2.75]
     usd_quat_wxyz: [0.377631483, 0.278922949, 0.524577772, 0.710221524]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.215, intr_images: 42, intr_method: equidistant, intr_date: '2026-12-16 11:07', intr_src: calibration/intrinsics/pi-01b9a851e7a9b439/20261216-110706.json}
   - name: cam2
     detection_topic: /env_cam_2/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1058.3729
+    fy: 1056.8456
+    cx: 765.8778
+    cy: 598.0797
+    fisheye_k: [-0.03995782, 0.00207764, -0.00676864, 0.00270015]
     position: [0, 3.19, 2.75]
     usd_quat_wxyz: [0, 0, -0.509792355, -0.86029748]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.264, intr_images: 30, intr_method: equidistant, intr_date: '2026-12-16 11:10', intr_src: calibration/intrinsics/pi-2a48de51a5803bdb/20261216-111043.json}
   - name: cam3
     detection_topic: /env_cam_3/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1060.2491
+    fy: 1059.3837
+    cx: 740.9035
+    cy: 597.8981
+    fisheye_k: [-0.04334193, 0.0082303, -0.00907196, -0.00086037]
     position: [-4.73, 3.19, 2.75]
     usd_quat_wxyz: [0.377631483, 0.278922949, -0.524577772, -0.710221524]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.158, intr_images: 33, intr_method: equidistant, intr_date: '2026-12-16 11:18', intr_src: calibration/intrinsics/pi-56b985834597f84a/20261216-111819.json}
   - name: cam4
     detection_topic: /env_cam_4/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1058.1793
+    fy: 1056.8028
+    cx: 755.2883
+    cy: 633.7785
+    fisheye_k: [-0.04117787, 0.00012753, -0.00341319, -0.00110119]
     position: [-4.73, 0, 2.75]
     usd_quat_wxyz: [0.580287795, 0.404061969, -0.404061969, -0.580287795]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.224, intr_images: 37, intr_method: equidistant, intr_date: '2026-12-16 11:26', intr_src: calibration/intrinsics/pi-7a80a595a11d8155/20261216-112644.json}
   - name: cam5
     detection_topic: /env_cam_5/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1057.804
+    fy: 1055.4813
+    cx: 729.0144
+    cy: 644.1674
+    fisheye_k: [-0.04015763, 0.006418, -0.00700811, -0.00078344]
     position: [-4.73, -3.19, 2.75]
     usd_quat_wxyz: [0.710221524, 0.524577772, -0.278922949, -0.377631483]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.214, intr_images: 35, intr_method: equidistant, intr_date: '2026-12-16 12:26', intr_src: calibration/intrinsics/pi-6780ddb6db15bb94/20261216-122629.json}
   - name: cam6
     detection_topic: /env_cam_6/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1059.6393
+    fy: 1057.8468
+    cx: 714.5938
+    cy: 594.6822
+    fisheye_k: [-0.04411123, 0.01353487, -0.00447554, 0.00034815]
     position: [0, -3.19, 2.75]
     usd_quat_wxyz: [0.86029748, 0.509792355, 0, 0]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.298, intr_images: 30, intr_method: equidistant, intr_date: '2026-12-16 12:30', intr_src: calibration/intrinsics/pi-65853f574786b89f/20261216-123022.json}
   - name: cam7
     detection_topic: /env_cam_7/car_bbox
-    fx: 808.5
-    fy: 808.5
-    cx: 728
-    cy: 544
+    fx: 1056.8387
+    fy: 1055.7081
+    cx: 735.6528
+    cy: 598.7887
+    fisheye_k: [-0.0431588, 0.00677389, -0.00358366, -0.0003304]
     position: [4.73, -3.19, 2.75]
     usd_quat_wxyz: [0.710221524, 0.524577772, 0.278922949, 0.377631483]
-    calib: {status: template_from_isaac}
+    calib: {status: template_from_isaac, intr_rms_px: 0.297, intr_images: 49, intr_method: equidistant, intr_date: '2026-12-16 12:38', intr_src: calibration/intrinsics/pi-f50e8f978b6d68d5/20261216-123851.json}

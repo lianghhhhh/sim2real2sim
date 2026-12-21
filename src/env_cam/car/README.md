@@ -55,12 +55,22 @@ ros2 launch bringup_pkg collect_all.launch.py $REAL $ENVCAM camera:=false # term
 
 節點參數另外還有 `status_period`（5 s，印狀態的間隔）、`peer_timeout`（5 s，這麼久沒收到框就不再回送位置給那台）。
 
-**看 log**：每 5 秒印每台的「每秒幾則、偵測率、年齡、推論時間、掉幾則」。
+**看 log**：每 5 秒印一行結論（✔ / ✘）加一張每台一行的表，例如：
 
-* **年齡** = 收到的時刻 − 曝光時刻，正常 50–200 ms。負的 = 樹莓派的時鐘比車快；> 0.5 s = 融合的倒帶補不回來。兩種都是對時壞了。
-* 「沒收到」= 那台沒送到這裡：`pis.conf` 的 `BRIDGE`、防火牆、樹莓派有沒有 `start detect`。
+```
+✔ 8/8 台正常 | 延遲 58~63 ms | 看到車: cam0 cam2 cam6 | 沒收到融合位置 (/fusion_loc/odom; 融合沒開時正常) -> 樹莓派只看整張 | 外參未校正
+     相機  收到  看到車  延遲   YOLO   看哪裡
+  ✔  cam0  20/s  100%    59 ms  31 ms  整張
+  ✔  cam1  20/s  0%      58 ms  31 ms  整張
+```
+
+* **收到** = 每秒收到幾張（= 樹莓派的 fps）。**看到車** = 有框的比例，車不在那台畫面裡時 0% 是正常的。
+* **延遲** = 拍照那一刻到車上收到（樹莓派蓋的曝光時刻 vs 車的時鐘），正常 50–200 ms。負的 = 樹莓派的時鐘比車快；> 0.5 s = 融合的倒帶補不回來。兩種都是對時壞了（主電腦 `pis.sh sync`）。
+* **看哪裡** = 整張 / ROI（只看車附近）。ROI 要外參校正過 + 有融合位置回送。
+* 有問題時那一行是 ✘、整段改用 WARN，最後列出「問題:」。
+* 「沒收到過」= 那台沒送到這裡：`pis.conf` 的 `BRIDGE`、防火牆、樹莓派有沒有 `start detect`。「斷線 N 秒」= 本來有，後來停了。
 * 「不認得的相機名字」= `pis.conf` 的名字跟 `env_cameras_real.yaml` 不一樣（見 [../README.md](../README.md)）。
-* 「還沒校正」的警告 = 那台的外參還是 Isaac 的範本，融合用它的框會算錯。
+* 啟動時「外參還沒校正」的警告 = 那台的外參還是 Isaac 的範本，融合用它的框會算錯，樹莓派也不會做 ROI。
 
 ### `env_cam_capture_pose`：量標記點的地圖座標（報告第 6.2 節）
 
@@ -103,12 +113,24 @@ ros2 run env_cam_car env_cam_record --out /s2r/car_run_data/env_cam/static_01.js
 
 ### `setup/car_time.sh`：車的時鐘只聽主電腦（一次性）
 
+在車的主機上（不是容器裡）跑。車沒外網時，從主電腦開一個借網路的 shell 再跑（chrony 要 apt 裝）：
+
 ```bash
-sudo -E bash src/env_cam/car/setup/car_time.sh 192.168.76.100      # 主電腦的 IP
+$S/pis.sh net-shell car                                             # 【主電腦】, 會登入車上
+sudo -E bash ~/sim2real2sim/src/env_cam/car/setup/car_time.sh 192.168.76.2   # 主電腦的 IP; -E 才會帶著 proxy
 ```
 
-裝 chrony（沒裝又沒外網：在主電腦 `pis.sh net-shell car` 開的 shell 裡跑），把網路上的 NTP 來源註解掉，只留主電腦。
+裝 chrony（會順便移除 `systemd-timesyncd`），把網路上的 NTP 來源註解掉，只留主電腦。
 結束時印 `chronyc tracking`：Reference ID 要是主電腦，System time 在幾 ms 以內。原本的設定備份在 `/etc/chrony/chrony.conf.env_cam_backup`。
+之後在主電腦 `$S/pis.sh sync` 的表裡 `car` 那一行要是 ✔（< 5 ms）。
+
+**Wi-Fi 省電要關掉**（不然 ping 會在 5–100 ms 之間跳，chrony 對不準），用 NetworkManager 設成永久（`iw ... set power_save off` 重開機或重連就失效）：
+
+```bash
+sudo nmcli connection modify <Wi-Fi 連線名字> 802-11-wireless.powersave 2     # 2 = 關; 名字: nmcli con show --active
+sudo nmcli connection up <Wi-Fi 連線名字>                                      # 重連一次 (ssh 會斷幾秒)
+iw dev <網卡, 例如 wlo1> get power_save                                        # Power save: off
+```
 
 ## 檔案
 

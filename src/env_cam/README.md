@@ -7,7 +7,7 @@
 |---|---|---|---|
 | `pi/` | 樹莓派（不用 ROS、不用 docker） | 拍照 → ROI → YOLO → 用 UDP 把框送到車上；主電腦 `pis.sh deploy` 送過去，不用 clone | [pi/README.md](pi/README.md) |
 | `car/` | 車上電腦（ROS package `env_cam_car`） | `env_cam_bridge` 收 UDP → `/env_cam_i/car_bbox`，交給融合；回送位置給樹莓派做 ROI；量標記點、錄資料的工具 | [car/README.md](car/README.md) |
-| `main_pc/` | 主電腦 | 時間基準（PTP / chrony）、`setup/pis.sh` 一次操作 8 台、8 格總覽網頁、校正與 YOLO 訓練工具 | [main_pc/README.md](main_pc/README.md) |
+| `main_pc/` | 主電腦 | 時間基準（Windows 的 NTP 伺服器，見下面「對時」）、`setup/pis.sh` 一次操作 8 台、8 格總覽網頁、校正與 YOLO 訓練工具 | [main_pc/README.md](main_pc/README.md) |
 | `config/` | 共用 | 相機內外參、車型、標記點範例（見下面） | |
 | `models/` | 共用 | 實體車的 YOLO 模型（見下面） | |
 | `test/` | 主電腦（docker） | 離線測試（見下面） | |
@@ -21,7 +21,7 @@
 | # | 做什麼 | 在哪 | 主要指令 |
 |---|---|---|---|
 | 1 | 網路、固定 IP（§2.1） | 路由器 / 主電腦 | 見報告；IP 已經填在 `pis.conf` |
-| 2 | 對時（§2.3） | 主電腦、車 | `sudo bash $S/main_pc_time.sh enp7s0 192.168.76.0/24`；車上 `sudo -E bash src/env_cam/car/setup/car_time.sh 192.168.76.100` |
+| 2 | 對時（§2.3，見下面「對時」） | 主電腦、車 | 主電腦開 Windows NTP 伺服器；車上（`$S/pis.sh net-shell car` 裡）`sudo -E bash src/env_cam/car/setup/car_time.sh 192.168.76.2`；檢查 `$S/pis.sh sync` |
 | 3 | 樹莓派安裝、部署（§3） | 主電腦 | `$S/pis.sh setup` → `$S/pis.sh deploy` → `$S/pis.sh start preview` |
 | 4 | 量 YOLO 速度（§3.4） | 主電腦 | `$S/pis.sh switch detect cam0` → `$S/pis.sh logs cam0` |
 | 5 | **內參（§4，裝上天花板之前）** | 主電腦 + 預覽網頁 | 倒裝的話先在 `pis.conf` 加 `--rotate 180` 並 deploy；`calib_intrinsics.py` |
@@ -32,6 +32,21 @@
 | 10 | 錄 → 自動標注 → 訓練 YOLO（§9） | 車 + 主電腦 | `env_cam_record` + `pis.sh start record` → `autolabel.py` → `make_yolo_dataset.py` → `yolo train / export` |
 | 11 | 整合與驗證（§10） | 車 + 主電腦 | 車上 `bridge.launch.py` + `collect_all ... $ENVCAM`；`$S/pis.sh start detect` |
 | — | 每次用完 | 主電腦 | **`$S/pis.sh stop`**（樹莓派和相機是共用的） |
+
+## 對時（2026-12-21 起）
+
+融合要的是「樹莓派蓋的曝光時刻」和「車上的時鐘」對得上。現在的做法：**主電腦當 NTP 伺服器，樹莓派和車都用 chrony 跟它對**。
+
+| 機器 | 怎麼對 | 設定 |
+|---|---|---|
+| 主電腦 192.168.76.2（Windows） | Windows 內建的 W32Time 開 NTP 伺服器 | 一次性，報告 §2.3 |
+| 8 台樹莓派 | 系統本來的 chrony（已經設成 `server 192.168.76.2`）。**不跑 PTP、不改系統、`start` / `stop` 不用 sudo** | `pis.conf` 的 `PI_PTP=off` |
+| 車 192.168.76.111 | chrony，只聽主電腦 | `car/setup/car_time.sh 192.168.76.2`（一次性） |
+
+檢查：主電腦 `$S/pis.sh sync` 印一張表，樹莓派跟主電腦差 < 1 ms、車 < 5 ms 就合格；最後看車上 bridge 的「延遲」，正常 50–200 ms。
+不管哪種做法，樹莓派和車之間都隔一段 Wi-Fi，誤差主要卡在那裡（約 1–5 ms，車速 1 m/s 時是 5 mm）；所以有線那段用 PTP（µs）或 chrony（約 0.1 ms）差別不大。
+主電腦是 Windows、指令在 WSL 裡跑時，`main_pc_time.sh`（Linux 的 PTP grandmaster + chrony server）用不了（WSL 的網路是 NAT）；之後換成 Linux 主電腦想用 PTP 時，跑它、再把 `PI_PTP` 改成 `on`。
+**用車的時候主電腦要開著、不要睡眠**：它關了，樹莓派和車的時鐘會慢慢飄開。
 
 ## 相機名字與位置（2026-12-15 定案）
 
@@ -49,7 +64,7 @@
 | `cam6` | `env_cam_6` | 0, −3.19 | 192.168.76.16 | `/env_cam_6/car_bbox` |
 | `cam7` | `env_cam_7` | +4.73, −3.19 | 192.168.76.17 | `/env_cam_7/car_bbox` |
 
-車（bridge）192.168.76.111，主電腦 192.168.76.100。
+車（bridge）192.168.76.111，主電腦 192.168.76.2（2026-12-21 起，原本是 .100）。
 
 這個名字用在這些地方，**要一致**：
 
@@ -80,7 +95,8 @@
 
 | 檔案 | 說明 |
 |---|---|
-| `real_car_v1_320.onnx` | **現在用的**（`pis.conf` 的 `MODEL`）。YOLO26n，2026-12-09 用 Roboflow `real_car.v1i` 手動標注訓練（Stretch 512×512），匯出成 320 輸入、一般輸出（`end2end=False`，程式做 NMS）。Pi 5 推論約 29 ms，`--fps 20`。搭配 `--roi-scale 8 --roi-min 320` |
+| `real_car_v2_320.onnx` | **現在用的**（`pis.conf` 的 `MODEL`）。YOLO26n，2026-12-17 用 Roboflow `real_car.v2i` 訓練：v1 的 300 張 + 天花板 8 台錄的 600 張（`car_run_data/env_cam/roboflow_600`），Stretch 512×512、512 訓練，匯出成 320、end-to-end 輸出（`[1,300,6]`，`yolo_ort.py` 兩種輸出都吃）。離線（天花板 180 張人工標注、原圖、照樹莓派的前處理）：整張召回 98.7%、ROI 召回 100% / 誤判 1 張；v1_320 把人當成車的誤判沒了，靠牆、斜角的車抓得到。偶爾同一台車出兩個幾乎重疊的框，融合每台只取一個，不影響。Pi 5 實測 31 ms，`--fps 20`。搭配 `--roi-scale 8 --roi-min 320` |
+| `real_car_v1_320.onnx` | 上一版。YOLO26n，2026-12-09 用 Roboflow `real_car.v1i` 手動標注訓練（Stretch 512×512），匯出成 320 輸入、一般輸出（`end2end=False`，程式做 NMS）。Pi 5 推論約 29 ms |
 | `real_car_v1_512.onnx` | 同一個 `best.pt` 匯出成 512（end-to-end 輸出）。推論約 73 ms，要用的話 `--fps 10`、拿掉 ROI 參數 |
 
 框包住整台車（夾爪、手臂、車頂黑板子），所以車型匯出時不能排除它們。
@@ -122,8 +138,10 @@ docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v $PWD:/ws -w /ws sim2real2sim:com
 
 ## 還沒在實機上驗證的
 
-* `pi_main` 本身、`pi_install.sh`、`env_cam.sh`（PTP、sudo、相機佔用檢查）在真的 Pi 上跑。之前在 cam5 上驗證的是 `test_real_yolo/` 的測試腳本（同樣的 picamera2 設定和模型）。
-* 320 模型配 `--fps 20` 連續跑 10 分鐘以上會不會過熱降頻；`--rotate 180` 在 Pi 上的耗時。
+2026-12-21 已在實機驗證：8 台 `pis.sh deploy / start detect / stop`（`PI_PTP=off`，不用 sudo）、chrony 對時（樹莓派跟主電腦差 < 0.1 ms、車 < 0.1 ms）、車上 bridge 收到 8 台各 20 張/s、延遲 58–68 ms、YOLO 31 ms。
+
+* 320 模型配 `--fps 20` 連續跑 10 分鐘以上會不會過熱降頻。
 * `SensorTimestamp` 代表曝光的哪一刻（程式假設是曝光結束）。
-* 樹莓派和主電腦網卡的 PTP 硬體時戳；Isaac 上的整條演練（`sim_pis.sh`）。
+* PTP 模式（`PI_PTP=on`）在實機上；Isaac 上的整條演練（`sim_pis.sh`）。
+* 外參、ROI、融合（還沒校正外參）。
 * 完整清單在報告第 13 節。
