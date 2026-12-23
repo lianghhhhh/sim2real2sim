@@ -149,6 +149,10 @@ def generate_launch_description():
         # 實體車給 0.012: 仍遠低於追丟的 70 mm (另外還有 lidar_lock_* 的鎖死偵測與融合的卡方閘門)。
         DeclareLaunchArgument('fusion_lidar_sigma_max', default_value='0.0025',
                               description='fus_ 擋 LiDAR 量測的 sigma 上限 (m); 0 = 不擋'),
+        # fusion_loc.yaml 的 0.04 是 5 cm 模擬地圖 (0.7 x 解析度)。實體 a395.yaml 是 2.5 cm ->
+        # 0.0175。2026-12-21: 用 0.04 時融合幾乎只跟相機 (跟 mc_ 差 0.5 cm), 吃到相機 2~3 cm 的偏差
+        DeclareLaunchArgument('fusion_lidar_sigma_floor', default_value='0.04',
+                              description='fus_ 的 LiDAR 量測雜訊下限 (m); 地圖解析度 x 0.7'),
         DeclareLaunchArgument('wheel_scale', default_value='1.0',
                               description='whl_ / fus_ 的有效輪半徑比例 (實際輪徑 / 節點的 wheel_radius 0.051356)'),
         # 絕對量測的常數延遲 (s), 加回量測的時戳上 (見 car_loc_fusion/sources.py 「時鐘偏移」那段:
@@ -311,6 +315,8 @@ def generate_launch_description():
                 LaunchConfiguration('lidar'), value_type=bool),
             'lidar_sigma_max': ParameterValue(
                 LaunchConfiguration('fusion_lidar_sigma_max'), value_type=float),
+            'lidar_sigma_floor': ParameterValue(
+                LaunchConfiguration('fusion_lidar_sigma_floor'), value_type=float),
             'bbox_extra_delay': ParameterValue(
                 LaunchConfiguration('bbox_extra_delay'), value_type=float),
             'lidar_extra_delay': ParameterValue(

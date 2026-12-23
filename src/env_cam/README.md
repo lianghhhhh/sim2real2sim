@@ -27,8 +27,8 @@
 | 5 | **內參（§4，裝上天花板之前）** | 主電腦 + 預覽網頁 | 倒裝的話先在 `pis.conf` 加 `--rotate 180` 並 deploy；`calib_intrinsics.py` |
 | 6 | 裝上天花板（§5） | 現場 | `$S/pis.sh view` 看 8 台的畫面對準 |
 | 7 | 標記點 → 地圖座標（§6） | 現場 + 車 + 主電腦 | 車上 `env_cam_capture_pose`；`markers_to_map.py` |
-| 8 | 外參（§7） | 主電腦 | `$S/pis.sh snap` → `click_markers.py` → `calib_extrinsics.py` → `deploy` + `car-sync` |
-| 9 | 車型（§8） | Isaac | `export_from_usd.py`（**改成不排除夾爪**）→ `config/car_model_real.yaml` |
+| 8 | 外參（§7；2026-12-21 起改用 `config/calibration/`） | 主電腦 + 車 | 車停 `markers_world_parking.csv` 的點、`env_cam_capture_pose` → `calib_import.py --world --car --write` → `deploy` + `car-sync` |
+| 9 | 車型（§8；2026-12-23 起不用 Isaac） | 主電腦 | `main_pc/tools/car_model_real.py --write`（USD 的外形 + 實體車的手臂姿勢 + 斜靠的筆電）→ `fit_car_model.py` 檢查 → `deploy` + `car-sync` |
 | 10 | 錄 → 自動標注 → 訓練 YOLO（§9） | 車 + 主電腦 | `env_cam_record` + `pis.sh start record` → `autolabel.py` → `make_yolo_dataset.py` → `yolo train / export` |
 | 11 | 整合與驗證（§10） | 車 + 主電腦 | 車上 `bridge.launch.py` + `collect_all ... $ENVCAM`；`$S/pis.sh start detect` |
 | — | 每次用完 | 主電腦 | **`$S/pis.sh stop`**（樹莓派和相機是共用的） |
@@ -82,14 +82,20 @@
 
 | 檔案 | 內容 | 誰寫 | 誰讀 |
 |---|---|---|---|
-| `env_cameras_real.yaml` | 8 台的 `name`、`detection_topic`、內參（`fx fy cx cy fisheye_k`）、外參（`rvec tvec`，OpenCV solvePnP：p_cam = R(rvec)·p_world + tvec）、`calib`（校正紀錄）。世界座標 = LiDAR 地圖（`lab.yaml`）的 map 座標 | `calib_intrinsics.py`、`calib_extrinsics.py`（數字可以手改，註解只留檔頭） | 樹莓派（ROI）、車上（bridge、融合）、自動標注 |
-| `car_model_real.yaml` | 車的 3D 外形（base_link 座標的凸包點）、`base_z`、`edge_bias_px`、`points_shift` | Isaac 的 `export_from_usd.py`（報告 §8） | 樹莓派（ROI）、車上（融合）、自動標注 |
+| `env_cameras_real.yaml` | 8 台的 `name`、`detection_topic`、內參（`fx fy cx cy fisheye_k`）、外參（`rvec tvec`，OpenCV solvePnP：p_cam = R(rvec)·p_world + tvec）、`calib`（校正紀錄）。世界座標 = LiDAR 地圖（`lab.yaml`）的 map 座標 | `calib_import.py`（從 `calibration/` 匯入；舊流程是 `calib_intrinsics.py`、`calib_extrinsics.py`）（數字可以手改，註解只留檔頭） | 樹莓派（ROI）、車上（bridge、融合）、自動標注 |
+| `car_model_real.yaml` | 車的 3D 外形（base_link 座標的凸包點）、`base_z`、`edge_bias_px`、`points_shift` | `main_pc/tools/car_model_real.py`（**別手改**；手臂姿勢 / 筆電擺法改了就重跑） | 樹莓派（ROI）、車上（融合）、自動標注 |
 | `markers_tape_example.csv` | 標記點捲尺座標的格式範例（`id,x,y[,z]`） | | 參考用 |
+| `markers_world_parking.csv` | 車停的 5 個點（中心 + 外圈膠帶四角）在校正座標的位置，算「校正座標 → 地圖」用 | `calib_import.py --world` |  |
+| `calibration/` | 正式的內外參（camcalib），見裡面的 README | 做校正的人 | `calib_import.py` |
 
-**現在的狀態（2026-12-15）**：
+**現在的狀態（2026-12-23）**：
 
-* `env_cameras_real.yaml` 的內外參還是 Isaac 的範本（`calib.status: template_from_isaac`）。這時樹莓派不做 ROI，bridge 會警告融合用的外參是假的。
-* `car_model_real.yaml` 還是 Isaac 的車型（排除了夾爪、`points_shift` +1 cm 是 Isaac 上量的）。實體車要重新匯出：**不排除夾爪**、黑板子要在 USD 裡、`points_shift` 歸零，見報告 §8。
+* `env_cameras_real.yaml` 的內外參是正式校正 `config/calibration/` 版本 `20261221-144807`（`main_pc/tools/calib_import.py` 寫的，預測誤差 1.44 mm），已經換到 LiDAR 地圖（`a395`）座標。
+  `map_from_world` 先用車停 `config/markers_world_parking.csv` 的 5 個點量（殘差 2–4 cm），2026-12-23 再用 run03 + `static_02`（相機 vs LiDAR）修到 `(0.0682, 0.0036, -0.3497°)`：
+  `calib_import.py --map-from-world 0.0682 0.0036 -0.3497 --write`。
+* `car_model_real.yaml` 2026-12-23 起是 `main_pc/tools/car_model_real.py` 產生的實體車車型（手臂收在車頭 arm_1 90 / arm_2 0 度、筆電後下緣在後輪中心後 7 cm 離地 15 cm、斜靠 26 度、不排除任何零件）。
+  對錄到的框：每邊誤差 9.3 → 4.7 px、只用相機反推位置 RMS 5.7 → 3.45 cm（`static_01` 驗證 7.6 → 4.7 cm）。傾角沒量（資料上 25–28 度一樣好）。
+* `config/calibration/` 是 8 台相機內外參的正本（別人的 camcalib 工具寫的，**不要手動改**，見 [config/calibration/README.md](config/calibration/README.md)）。它換版（`current.json` 的 `version` 變了）就重跑 `calib_import.py`。
 
 ## `models/`：YOLO 模型
 

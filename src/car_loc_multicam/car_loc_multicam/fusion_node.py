@@ -82,6 +82,7 @@ class MultiCamLocalizer(FusionLocalizer):
         self.last_imu_yaw = None
         self.n_assoc_miss = 0
         self.init_tries = 0
+        self.init_buf = {}              # 起點用: 每台相機最近一個框 {name: (t, BboxObs)}
         self.t_assoc = None             # 上一次有框被 EKF 採用的時刻
         self.pub_mk = (self.create_publisher(MarkerArray, g('marker_topic'), 5)
                        if g('publish_markers') else None)
@@ -116,6 +117,13 @@ class MultiCamLocalizer(FusionLocalizer):
         p('assoc_gate', 1.5)            # 中心距離 / 預測框邊長 超過這個就不是車
         p('init_max_rms', 15.0)         # 起點的反推殘差 (px) 超過就不採用, 等下一組
         p('init_min_cameras', 1)
+        # 起點湊相機的時間窗 (s)。實體相機快門不同步, 同一組 (group_tol 2 ms) 通常只有一台,
+        # 所以起點改用「每台相機最近 init_window 秒內的框」一起反推。0 = 只用同一組的。
+        p('init_window', 0.2)
+        # 沒有 IMU 絕對 yaw 時, 起點的 yaw 跟它的反方向 (+180 度) 都解一次: 反方向的殘差要是最佳的
+        # 這麼多倍以上才採用, 不然等下一組 (前後分不清就不要猜)。重新找起點 (恢復模式) 時用濾波器的
+        # yaw, 它的反方向殘差小這麼多倍而且 >= init_min_cameras 台時就翻過來。0 = 關。
+        p('init_flip_ratio', 1.3)
         # 開機後這麼久 (s) 內起點只用多相機, 過了還沒有才讓 LiDAR 給 (YOLO 暖機要 ~30 s)
         p('init_lidar_wait', 5.0)
         # 恢復模式下這麼多台相機同時看到車才重跑方法 B (一台的話可能是假框, 走強制接受)
@@ -136,6 +144,10 @@ class MultiCamLocalizer(FusionLocalizer):
         self.assoc_gate = float(g('assoc_gate'))
         self.init_max_rms = float(g('init_max_rms'))
         self.init_min_cameras = int(g('init_min_cameras'))
+        self.init_window = float(g('init_window'))
+        self.init_flip_ratio = float(g('init_flip_ratio'))
+        self.n_init_ambig = 0
+        self.n_yaw_flip = 0
         self.init_lidar_wait = float(g('init_lidar_wait'))
         self.reloc_min_cameras = int(g('reloc_min_cameras'))
         self.n_reloc = 0
@@ -155,13 +167,27 @@ class MultiCamLocalizer(FusionLocalizer):
         self.t_assoc = None
         self.t_started = None
         self.init_tries = 0
+        self.init_buf = {}
 
     def _start(self, t, msg):
         self.t_started = t
         super()._start(t, msg)
 
+    def _no_abs_yaw(self) -> bool:
+        """IMU 沒有絕對 yaw (實體車 yaw_source:=gyro): 相機的起點只能盲掃 yaw。"""
+        return self.yaw_source != 'imu_orientation'
+
+    def _lidar_on(self) -> bool:
+        s = self.src.get('lidar')
+        return s is not None and s.enabled
+
     def _may_seed(self, which):
         if which != 'lidar' or not self.multicam_enabled:
+            return True
+        # 「起點優先用多相機」的前提是相機 + IMU 絕對 yaw。沒有 IMU 絕對 yaw 時相機的 yaw
+        # 是掃出來的 (2026-12-21 實體車 a395: 錯 68°, LiDAR 的 yaw 被閘門擋了 21 秒),
+        # LiDAR 的 yaw 是配準出來的, 起點讓 LiDAR 給。
+        if self._no_abs_yaw():
             return True
         return self.last_t - self.t_started >= self.init_lidar_wait
 
@@ -242,7 +268,7 @@ class MultiCamLocalizer(FusionLocalizer):
         obs = list(grp.obs.values())
         if not ekf.initialized:
             if self.started:
-                self._try_init(grp, obs)
+                self._try_init(grp, self._init_obs(grp, obs))
             return
         if (ekf.recovering and len(obs) >= self.reloc_min_cameras
                 and self._try_init(grp, obs)):
@@ -260,19 +286,83 @@ class MultiCamLocalizer(FusionLocalizer):
         if self.pub_mk is not None:
             self._markers(grp, obs)
 
+    def _init_obs(self, grp, obs):
+        """起點用的框: 這一組 + 其他相機 init_window 秒內最近的一個。
+
+        沒有 LiDAR、IMU 也沒有絕對 yaw 時, 起點的 yaw 是掃出來的; **一台相機分不出車頭車尾**
+        (2026-12-23 重放 run05 / run06: init_min_cameras 1 -> 第一組只有 cam2, yaw 錯 180 度,
+        之後重新找起點又沿用濾波器的 yaw, 整段都顛倒)。兩台以上加上前後不對稱的車型
+        (筆電、手臂) 就分得出來 (>= 4 台時 88~93% 對, 1~3% 顛倒)。
+        但實體相機快門不同步, 同一組通常只有一台 -> 湊最近 init_window 秒內各台的框。
+        起點時車子通常停著, 0.2 s 內的框可以當成同一時刻; 在動的話反推殘差會變大,
+        超過 init_max_rms 就不採用、等下一組。
+        """
+        if self.init_window <= 0.0:
+            return obs
+        for ob in obs:
+            self.init_buf[ob.cam.name] = (grp.t, ob)
+        self.init_buf = {k: v for k, v in self.init_buf.items()
+                         if abs(grp.t - v[0]) <= self.init_window}
+        return [v[1] for v in self.init_buf.values()]
+
+    def _check_flip(self, r, pairs, yaw_from_filter, kw):
+        """前後 180 度: 沒有絕對 yaw 時, 起點的 yaw 只能靠框分 (車型前後不對稱: 筆電、手臂)。
+
+        2026-12-23 實體車: 2 台相機的盲掃 9% 顛倒 (run08 車頭朝 -x 起步, 起點 2 台, yaw 錯 180 度
+        錯了 25 秒); 4 台 3% —— 再要求「反方向的殘差 >= 1.3 倍最佳」之後 4 台以上 0% 顛倒
+        (run05~08 共 288 次, 接受 73~81%)。顛倒的 yaw 濾波器拉不回來 (相機一直被擋 -> 恢復模式
+        -> 以前用濾波器的 yaw 重找起點, 永遠是反的), 所以兩個地方都檢查:
+          * 盲掃 (還沒有起點): 分不清就回 None, 等下一組
+          * 恢復模式用濾波器的 yaw: 反方向明顯比較好、而且相機夠多 (>= init_min_cameras) 就翻過來
+        """
+        used = [pc for pc in pairs if pc[0].name in r['used']]
+        if not yaw_from_filter:
+            rf = self.car.solve_position(used, r['yaw'] + math.pi, x0=(r['x'], r['y']),
+                                         solve_yaw=len(used) >= 2, **kw)
+            other = rf['rms'] if rf is not None else math.inf
+            if other >= self.init_flip_ratio * max(r['rms'], 0.3):
+                return r
+            self.n_init_ambig += 1
+            if self.n_init_ambig in (1, 20) or self.n_init_ambig % 100 == 0:
+                self.get_logger().info(
+                    f"起點的車頭方向分不清 ({len(used)} 台相機: yaw {math.degrees(r['yaw']):+.0f}° "
+                    f"殘差 {r['rms']:.1f} px, 反方向 {other:.1f} px, 要差 {self.init_flip_ratio} 倍) "
+                    f'—— 等下一組 (第 {self.n_init_ambig} 次)')
+            return None
+        if len(used) < self.init_min_cameras:
+            return r
+        rf = initial_pose(self.car, used, r['yaw'] + math.pi, max_rms=self.init_max_rms, **kw)
+        if rf is not None and rf['rms'] * self.init_flip_ratio <= r['rms']:
+            self.n_yaw_flip += 1
+            self.get_logger().warn(
+                f"濾波器的車頭方向前後顛倒了 ({len(used)} 台相機: 反方向殘差 {rf['rms']:.1f} px "
+                f"vs {r['rms']:.1f} px) —— 翻過來, yaw {math.degrees(r['yaw']):+.0f}° -> "
+                f"{math.degrees(rf['yaw']):+.0f}°")
+            return rf
+        return r
+
     def _try_init(self, grp, obs) -> bool:
         """第一組框 -> 起點 (方法 B)。yaw 用 IMU 的絕對姿態, 沒有就用濾波器的, 再沒有就掃一圈。"""
         if len(obs) < self.init_min_cameras:
             return False
-        self.init_tries += 1
         yaw = self.last_imu_yaw
         if yaw is None and self.ekf.initialized:
             yaw = float(self.ekf.yaw)
-        r = initial_pose(self.car, [(o.cam, o.box) for o in obs], yaw,
-                         max_rms=self.init_max_rms,
-                         sigma_px=self.bbox_opts['sigma_px'],
-                         size_frac=self.bbox_opts['size_frac'],
-                         border_px=self.bbox_opts['border_px'])
+        if (yaw is None and not self.ekf.initialized and self._lidar_on()
+                and self.last_t - self.t_started < self.init_lidar_wait):
+            # 沒有可信的 yaw 又有 LiDAR: 先等 LiDAR 給起點 (見 _may_seed),
+            # init_lidar_wait 秒還沒有才用相機盲掃 yaw。
+            return False
+        self.init_tries += 1
+        yaw_from_filter = yaw is not None and self.last_imu_yaw is None
+        kw = dict(sigma_px=self.bbox_opts['sigma_px'], size_frac=self.bbox_opts['size_frac'],
+                  border_px=self.bbox_opts['border_px'])
+        pairs = [(o.cam, o.box) for o in obs]
+        r = initial_pose(self.car, pairs, yaw, max_rms=self.init_max_rms, **kw)
+        if r is not None and self.init_flip_ratio > 0 and self.last_imu_yaw is None:
+            r = self._check_flip(r, pairs, yaw_from_filter, kw)
+            if r is None:
+                return False
         if r is None:
             if self.init_tries in (1, 20) or self.init_tries % 100 == 0:
                 self.get_logger().warn(
@@ -307,7 +397,11 @@ class MultiCamLocalizer(FusionLocalizer):
             ln.header.frame_id = self.map_frame
             ln.header.stamp = stamp
             ln.ns = 'line_of_sight'
-            ln.id = int(ob.cam.name.split('_')[-1]) if ob.cam.name[-1].isdigit() else k
+            # 名字最後的數字當 id: Isaac 的 env_cam_3 與實體的 cam3 都是 3。
+            # (以前用 split('_')[-1], 實體的 cam3 會變成 int('cam3') -> ValueError,
+            #  融合節點在第一組框進來時就整個掛掉, 2026-12-21)
+            digits = ob.cam.name[len(ob.cam.name.rstrip('0123456789')):]
+            ln.id = int(digits) if digits else k
             ln.type = Marker.LINE_LIST
             ln.scale.x = 0.01
             ok = bool(ob.accepted)

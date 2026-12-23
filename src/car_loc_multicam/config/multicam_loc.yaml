@@ -55,7 +55,13 @@ multicam_fusion:
     # --- 挑框 / 起點 -----------------------------------------------------------
     assoc_gate: 1.5
     init_max_rms: 15.0
-    init_min_cameras: 1
+    # 起點至少幾台相機 (湊 init_window 秒內各台最近的框), 而且車頭 / 車尾要分得清 (init_flip_ratio)。
+    # 沒有 LiDAR / IMU 絕對 yaw 時 yaw 是掃出來的, 2026-12-23 實體車 run05~08 (288 次):
+    #   2 台 9% 顛倒 180 度, 4 台 3%, 4 台 + 反方向殘差 >= 1.3 倍 -> 0% (接受 73%, 不接受就等下一組)
+    # run08 車頭朝 -x 起步、起點 2 台 -> 錯 180 度 25 秒。Isaac 8 台同步而且 IMU 有絕對 yaw, 不受影響。
+    init_min_cameras: 4
+    init_window: 0.2
+    init_flip_ratio: 1.3
     reloc_min_cameras: 2             # 恢復模式下幾台同時看到車才重跑方法 B 換位置
 
     publish_markers: true

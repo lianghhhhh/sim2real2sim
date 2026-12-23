@@ -1,0 +1,226 @@
+{
+  "format_version": 1,
+  "kind": "focus_check",
+  "date": "2026-12-21T09:43:47",
+  "source": "calib extrinsics 20261221-094213 的原點段（事後以同一套量測計算，當第一次基準）",
+  "extrinsics": "20261221-095637",
+  "limits": {
+    "n_frames": 8,
+    "min_frames": 3,
+    "sample_s": 0.2,
+    "collect_s": 10.0,
+    "blurry_ratio": 1.25,
+    "blurry_abs_px": 0.1,
+    "bad_ratio": 1.5,
+    "bad_abs_px": 0.3,
+    "origin_radius_m": 0.3,
+    "origin_radius_nominal_m": 1.0,
+    "tilt_deg": 15.0,
+    "still_px": 1.0
+  },
+  "cameras": [
+    {
+      "camera_id": 0,
+      "n": 8,
+      "n_board": 8,
+      "sigma_px": 0.691000909282135,
+      "depth_m": 4.65839493006471,
+      "board_xy": [
+        -0.025026513156446176,
+        -0.0030191113359865768
+      ],
+      "tilt_deg": 0.19515657863457075,
+      "move_px": 0.007063448424832408,
+      "brightness": 172.1950227506868,
+      "saturated": 0.21147091649159666,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.6450306664852514,
+      "ratio": 1.0712683058115264,
+      "notes": [
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-8f05cad53b751f50",
+      "intrinsics_file": "intrinsics/pi-8f05cad53b751f50/20261216-105848.json"
+    },
+    {
+      "camera_id": 1,
+      "n": 8,
+      "n_board": 8,
+      "sigma_px": 0.5867022069166153,
+      "depth_m": 5.680767079162587,
+      "board_xy": [
+        -0.0012874451612812227,
+        -0.029430315240959196
+      ],
+      "tilt_deg": 0.3120627935006427,
+      "move_px": 0.029189654532660512,
+      "brightness": 183.09716386554624,
+      "saturated": 0.17670068327811894,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.7696098676644048,
+      "ratio": 0.7623371679174624,
+      "notes": [
+        "too_bright",
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-01b9a851e7a9b439",
+      "intrinsics_file": "intrinsics/pi-01b9a851e7a9b439/20261216-110706.json"
+    },
+    {
+      "camera_id": 2,
+      "n": 8,
+      "n_board": 8,
+      "sigma_px": 0.617479006104358,
+      "depth_m": 4.202149343564697,
+      "board_xy": [
+        0.010272638736794293,
+        0.004111733507412382
+      ],
+      "tilt_deg": 0.20999353605228635,
+      "move_px": 0.002957722148572309,
+      "brightness": 165.26043918168227,
+      "saturated": 0.1561998146614415,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.6029808518159002,
+      "ratio": 1.0240441371310482,
+      "notes": [
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-2a48de51a5803bdb",
+      "intrinsics_file": "intrinsics/pi-2a48de51a5803bdb/20261216-111043.json"
+    },
+    {
+      "camera_id": 3,
+      "n": 8,
+      "n_board": 7,
+      "sigma_px": 0.5434958238849559,
+      "depth_m": 5.861731354095495,
+      "board_xy": [
+        0.002842375222888785,
+        -0.04108273890141209
+      ],
+      "tilt_deg": 0.21365943069756238,
+      "move_px": 0.01226501299319822,
+      "brightness": 154.31470342043067,
+      "saturated": 0.0564998535471881,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.6249732834754181,
+      "ratio": 0.8696304918229885,
+      "notes": [
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-56b985834597f84a",
+      "intrinsics_file": "intrinsics/pi-56b985834597f84a/20261216-111819.json"
+    },
+    {
+      "camera_id": 4,
+      "n": 8,
+      "n_board": 8,
+      "sigma_px": 0.761218690108342,
+      "depth_m": 4.847869875906202,
+      "board_xy": [
+        0.0029769951532262195,
+        -0.005719448270225275
+      ],
+      "tilt_deg": 0.029274714541040997,
+      "move_px": 0.009229871981232395,
+      "brightness": 176.58783381140918,
+      "saturated": 0.12204853395685197,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.6781881552767731,
+      "ratio": 1.1224299395168345,
+      "notes": [
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-7a80a595a11d8155",
+      "intrinsics_file": "intrinsics/pi-7a80a595a11d8155/20261216-112644.json"
+    },
+    {
+      "camera_id": 5,
+      "n": 8,
+      "n_board": 8,
+      "sigma_px": 0.5155017664899122,
+      "depth_m": 5.85149932221295,
+      "board_xy": [
+        0.013376008339663792,
+        0.013792079126472678
+      ],
+      "tilt_deg": 0.17637984289420164,
+      "move_px": null,
+      "brightness": 169.69731107587268,
+      "saturated": 0.07056374232385262,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.6765312691633947,
+      "ratio": 0.7619777384826378,
+      "notes": [
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-6780ddb6db15bb94",
+      "intrinsics_file": "intrinsics/pi-6780ddb6db15bb94/20261216-122629.json"
+    },
+    {
+      "camera_id": 6,
+      "n": 8,
+      "n_board": 8,
+      "sigma_px": 0.6119112534541395,
+      "depth_m": 4.228678781882406,
+      "board_xy": [
+        0.04390711559664709,
+        0.0035520006949771032
+      ],
+      "tilt_deg": 0.4402135383518622,
+      "move_px": 0.006308761368153462,
+      "brightness": 165.6315215689641,
+      "saturated": 0.16818211659663868,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.6012696638415375,
+      "ratio": 1.0176985307135114,
+      "notes": [
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-65853f574786b89f",
+      "intrinsics_file": "intrinsics/pi-65853f574786b89f/20261216-123022.json"
+    },
+    {
+      "camera_id": 7,
+      "n": 8,
+      "n_board": 8,
+      "sigma_px": 0.5752165332784089,
+      "depth_m": 5.699003311299595,
+      "board_xy": [
+        0.00012902187902000262,
+        0.02412356782105747
+      ],
+      "tilt_deg": 0.18834451654173276,
+      "move_px": 0.014883975906366942,
+      "brightness": 192.04663007029734,
+      "saturated": 0.2548127424046541,
+      "state": "ok",
+      "ref": "model",
+      "ref_px": 0.666905851376413,
+      "ratio": 0.8625153491924409,
+      "notes": [
+        "too_bright",
+        "saturated"
+      ],
+      "new_baseline": true,
+      "serial": "pi-f50e8f978b6d68d5",
+      "intrinsics_file": "intrinsics/pi-f50e8f978b6d68d5/20261216-123851.json"
+    }
+  ],
+  "session": "outputs/calib/a395/extrinsics/20261221-094213"
+}

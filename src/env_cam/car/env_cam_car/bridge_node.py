@@ -75,16 +75,21 @@ class EnvCamBridge(Node):
             with open(cf, encoding='utf-8') as f:
                 cfg = yaml.safe_load(f)
             templ = []
+            sts = set()
             for c in cfg.get('cameras', []):
                 if c.get('enabled', True):
                     self.topics[c['name']] = c.get('detection_topic') or f"/{c['name']}/car_bbox"
-                    if str((c.get('calib') or {}).get('status') or '').startswith('template'):
+                    st = str((c.get('calib') or {}).get('status') or '')
+                    if st.startswith('template'):
                         templ.append(c['name'])
+                        sts.add(st)
             if templ:
+                why = ('外參是校正座標 (骨架區中心), 還沒換到 LiDAR 地圖座標'
+                       if sts == {'template_world_frame'} else '位置是 Isaac 抄來的')
                 self.get_logger().warn(
-                    f'外參還沒校正: {" ".join(templ)} (calib.status = template_from_isaac, 位置是 Isaac 抄來的)。'
+                    f'外參還不能用在融合: {" ".join(templ)} (calib.status = {"/".join(sorted(sts))}, {why})。'
                     '收框、對時檢查照常; 但融合用這些相機算出來的位置會是錯的, 樹莓派也不會做 ROI (只看整張)。'
-                    '校正: calib_extrinsics.py --write -> pis.sh deploy + car-sync')
+                    '修正: calib_import.py --world .. --car .. --write -> pis.sh deploy + car-sync')
         self.templ = templ if cf else []
         self.only_known = bool(self.topics)
         self.pubs = {}

@@ -37,7 +37,9 @@ def main(argv=None):
     ap.add_argument('--out', required=True)
     ap.add_argument('--topic', default='/fusion_loc/odom')
     ap.add_argument('--sec', type=float, default=3.0)
-    ap.add_argument('--max-std-mm', type=float, default=5.0)
+    # 每一則位姿的抖動 (不是平均值的誤差; 平均值的誤差 = 抖動 / sqrt(則數))。
+    # /lidar_loc/odom (只有雷射) 靜止時單幀抖動約 6 mm (2026-12-21 a395 實測), 5 mm 會一直擋
+    ap.add_argument('--max-std-mm', type=float, default=10.0)
     a = ap.parse_args(argv)
 
     rclpy.init()
@@ -54,6 +56,7 @@ def main(argv=None):
     th.start()
 
     new = not os.path.exists(a.out)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     f = open(a.out, 'a', encoding='utf-8')
     if new:
         f.write('id,x,y,yaw_deg,n,std_mm\n')

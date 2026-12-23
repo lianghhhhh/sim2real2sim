@@ -1,0 +1,41 @@
+{
+  "format_version": 1,
+  "version": "20261221-144807",
+  "dir": "extrinsics/20261221-144807",
+  "published_at": "2026-12-21T14:48:07",
+  "source": "camcalib:walk",
+  "cameras": {
+    "0": {
+      "serial": "pi-8f05cad53b751f50",
+      "file": "extrinsics/20261221-144807/cam_00.json"
+    },
+    "1": {
+      "serial": "pi-01b9a851e7a9b439",
+      "file": "extrinsics/20261221-144807/cam_01.json"
+    },
+    "2": {
+      "serial": "pi-2a48de51a5803bdb",
+      "file": "extrinsics/20261221-144807/cam_02.json"
+    },
+    "3": {
+      "serial": "pi-56b985834597f84a",
+      "file": "extrinsics/20261221-144807/cam_03.json"
+    },
+    "4": {
+      "serial": "pi-7a80a595a11d8155",
+      "file": "extrinsics/20261221-144807/cam_04.json"
+    },
+    "5": {
+      "serial": "pi-6780ddb6db15bb94",
+      "file": "extrinsics/20261221-144807/cam_05.json"
+    },
+    "6": {
+      "serial": "pi-65853f574786b89f",
+      "file": "extrinsics/20261221-144807/cam_06.json"
+    },
+    "7": {
+      "serial": "pi-f50e8f978b6d68d5",
+      "file": "extrinsics/20261221-144807/cam_07.json"
+    }
+  }
+}

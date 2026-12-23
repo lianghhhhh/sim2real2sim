@@ -1,0 +1,67 @@
+{
+  "runs": [
+    "20261216-175008",
+    "20261216-180308"
+  ],
+  "pred_mm": 1.5874413015921265,
+  "per_camera_mm": {
+    "0": 0.02843237430859281,
+    "1": 0.3700097195188681,
+    "2": 0.32871218577720485,
+    "3": 0.9110331986766123,
+    "4": 0.5399788873164875,
+    "5": 1.1211134840472965,
+    "6": 0.4036501955692289,
+    "7": 0.4004017734001268
+  },
+  "walk_intrinsics": "focal_pp",
+  "note": "測試用：12-16 第三、四次錄影的離線合併解，未通過正式流程；只供 skel 功能測試，正式外參做完後換掉",
+  "test_only": true,
+  "format_version": 1,
+  "version": "20261216-combined-test",
+  "published_at": "2026-12-17T19:25:26",
+  "source": "offline:combined_test_only",
+  "parent": null,
+  "cameras": {
+    "0": {
+      "serial": "pi-8f05cad53b751f50",
+      "file": "cam_00.json",
+      "intrinsics_file": "intrinsics/pi-8f05cad53b751f50/20261216-105848.json"
+    },
+    "1": {
+      "serial": "pi-01b9a851e7a9b439",
+      "file": "cam_01.json",
+      "intrinsics_file": "intrinsics/pi-01b9a851e7a9b439/20261216-110706.json"
+    },
+    "2": {
+      "serial": "pi-2a48de51a5803bdb",
+      "file": "cam_02.json",
+      "intrinsics_file": "intrinsics/pi-2a48de51a5803bdb/20261216-111043.json"
+    },
+    "3": {
+      "serial": "pi-56b985834597f84a",
+      "file": "cam_03.json",
+      "intrinsics_file": "intrinsics/pi-56b985834597f84a/20261216-111819.json"
+    },
+    "4": {
+      "serial": "pi-7a80a595a11d8155",
+      "file": "cam_04.json",
+      "intrinsics_file": "intrinsics/pi-7a80a595a11d8155/20261216-112644.json"
+    },
+    "5": {
+      "serial": "pi-6780ddb6db15bb94",
+      "file": "cam_05.json",
+      "intrinsics_file": "intrinsics/pi-6780ddb6db15bb94/20261216-122629.json"
+    },
+    "6": {
+      "serial": "pi-65853f574786b89f",
+      "file": "cam_06.json",
+      "intrinsics_file": "intrinsics/pi-65853f574786b89f/20261216-123022.json"
+    },
+    "7": {
+      "serial": "pi-f50e8f978b6d68d5",
+      "file": "cam_07.json",
+      "intrinsics_file": "intrinsics/pi-f50e8f978b6d68d5/20261216-123851.json"
+    }
+  }
+}

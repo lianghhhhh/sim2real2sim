@@ -10,7 +10,7 @@
 | 一直（開機自動） | NTP 伺服器 → 8 台樹莓派、車（都用 chrony） | Windows 的 W32Time（第 7 節設一次）。Linux 主電腦 + PTP 的話是 `setup/main_pc_time.sh` |
 | 每次用 / 架設 | 一次操作 8 台樹莓派（透過 ssh）：安裝、部署、**start / switch / stop**、看狀態、檢查對時、收照片 | `setup/pis.sh`（設定在 `setup/pis.conf`） |
 | 跑的時候 | 8 台的畫面一起看（瀏覽器，直接連樹莓派，不經過車） | `setup/pis.sh view` → `tools/pis_view.py` |
-| 校正 | 棋盤格 → 內參；捲尺 + 車量標記點 → 地圖座標；點照片上的標記點 → 外參 | `tools/calib_intrinsics.py`、`tools/markers_to_map.py`、`tools/click_markers.py`、`tools/calib_extrinsics.py` |
+| 校正 | 棋盤格 → 內參；捲尺 + 車量標記點 → 地圖座標；點照片上的標記點 → 外參 | `tools/calib_import.py`（現在用的）；舊流程 `tools/calib_intrinsics.py`、`tools/markers_to_map.py`、`tools/click_markers.py`、`tools/calib_extrinsics.py` |
 | 訓練 YOLO | 錄下來的照片 + LiDAR 位置 → 自動標注 → 訓練集 → 訓練 → 匯出 | `tools/autolabel.py`、`tools/make_yolo_dataset.py`、`tools/run.sh yolo ...` |
 | 設備到之前 | 在 Isaac 上演練：8 個假樹莓派 + bridge | `tools/sim_pis.sh` |
 
@@ -132,7 +132,34 @@ $T/run.sh markers_to_map.py --tape car_run_data/env_cam/markers_tape.csv \
 
 合格：每點殘差 < 2 cm、最佳比例偏離 1 不超過 0.3%、「車頭 − 旋轉」每點差不多。
 
-### 3. 外參：`click_markers.py` + `calib_extrinsics.py`（報告第 7 節，裝好之後）
+### 3. 外參：`calib_import.py`（2026-12-21 起，從 `config/calibration/` 匯入）
+
+正式的內外參由 camcalib 走一圈產生，放在 `config/calibration/`（`current.json` 指目前版本）。它的世界座標是**骨架區中心的地面、+X 朝窗戶**，不是 LiDAR 地圖，所以要量一次兩者的關係：
+
+```bash
+# 【車上】只開 LiDAR + IMU + 輪速的定位 (報告 §6.2 的 $REAL ... multicam:=false), 然後
+ros2 run env_cam_car env_cam_capture_pose --out /s2r/car_run_data/env_cam/markers_car.csv
+#   車依序停在 config/markers_world_parking.csv 的 0~4 號點 (點在四輪中心、車頭朝窗戶), 每停好一點輸入編號
+# 【主電腦】markers_car.csv 複製到 car_run_data/env_cam/ 之後 (只要 numpy + PyYAML, 不用 docker):
+python3 $T/calib_import.py --world src/env_cam/config/markers_world_parking.csv \
+    --car car_run_data/env_cam/markers_car.csv            # 先看數字
+python3 $T/calib_import.py --world src/env_cam/config/markers_world_parking.csv \
+    --car car_run_data/env_cam/markers_car.csv --write
+$S/pis.sh deploy && $S/pis.sh car-sync
+```
+
+| 參數 | 說明 |
+|---|---|
+| `--world` / `--car` | 點的校正座標 / 車停上去時量到的地圖位置（編號要對上；至少 2 點，建議 4 點以上分散四角） |
+| `--map-from-world X Y YAW_DEG` | 不量點、直接給「校正座標的原點與 +X」在地圖裡的位姿 |
+| （都不給） | 照校正座標寫，`calib.status: template_world_frame`（樹莓派不做 ROI、bridge 警告、融合不能用） |
+| `--calib` / `--cameras` | 預設 `config/calibration`、`config/env_cameras_real.yaml` |
+| `--write` | 寫進去（沒給只印出來） |
+
+合格：每點殘差 < 2 cm、比例偏離 1 不超過 0.3%、「車頭 − 旋轉」每點差不多（車頭沿外圈膠帶時約 +1.8°）。
+`calibration/` 換版（相機被動過、重走一圈）就用同一份 `markers_car.csv` 重跑 `--write`（地圖沒重建就不用重停車）。**地圖重建了就要重停車**。
+
+### 3b. 舊流程：`click_markers.py` + `calib_extrinsics.py`（報告第 7 節；沒有 `calibration/` 時才用）
 
 ```bash
 $S/pis.sh snap car_run_data/env_cam/extrinsics                 # 場地上不要有人和車
@@ -167,6 +194,23 @@ $S/pis.sh deploy && $S/pis.sh car-sync
 | `--write` | 寫進去 |
 
 合格：每台重投影 RMS < 2 px、相機高度約 2.75 m、`clicks/camN_check.jpg` 的青色 0.5 m 格線貼著地面。
+
+### 3c. 車型：`car_model_real.py`（2026-12-23 起取代報告 §8 的 Isaac 匯出）
+
+USD 裡手臂是往前伸的（Play 之後 arm_1 60 / arm_2 180 度）、筆電是平放的，跟實體車不一樣。這支讀 `kros_car.usd`（**不改它**），
+把手臂轉到實體車的姿勢、加上斜靠的筆電，取凸包寫成 `config/car_model_real.yaml`。需要 pxr（主電腦和 `run.sh` 的 image 都沒有）：
+
+```bash
+python3 -m venv /tmp/usdenv && /tmp/usdenv/bin/pip install usd-core numpy
+/tmp/usdenv/bin/python src/env_cam/main_pc/tools/car_model_real.py                 # 只印範圍
+/tmp/usdenv/bin/python src/env_cam/main_pc/tools/car_model_real.py --write         # 預設: --arm1 90 --arm2 0 --laptop=-0.2136,0.1084,26
+python3 src/car_loc_multicam/scripts/fit_car_model.py car_run_data/static_02.jsonl \
+    src/env_cam/config/car_model_real.yaml --cameras src/env_cam/config/env_cameras_real.yaml   # 檢查: 每邊平均偏差要在 ±3 px 內
+$S/pis.sh deploy && $S/pis.sh car-sync
+```
+
+`--laptop X,Z,PITCH` = 筆電**後下緣**在 base_link 的 x、z（m；base_link 原點在後輪軸和前輪軸中間、離地 0.042 m）和傾角（度）。
+手臂姿勢或筆電擺法改了就要重跑；只差幾度、幾公分也會讓框的上緣差 5–10 px。
 
 ### 4. 錄 → 自動標注：`autolabel.py`（報告第 9.1–9.2 節）
 
@@ -302,6 +346,8 @@ sudo bash src/env_cam/main_pc/setup/main_pc_time.sh enp7s0 192.168.76.0/24     #
 | `tools/calib_intrinsics.py` | 棋盤格 → `fx fy cx cy fisheye_k` |
 | `tools/markers_to_map.py` | 捲尺量的標記點座標 → LiDAR 地圖座標 |
 | `tools/click_markers.py` | 瀏覽器裡點每張照片上的標記點 |
+| `tools/calib_import.py` | `config/calibration/`（camcalib 的正式內外參）→ 換到地圖座標 → `env_cameras_real.yaml` |
+| `tools/car_model_real.py` | `kros_car.usd` 的外形 + 實體車的手臂姿勢 + 斜靠的筆電 → `config/car_model_real.yaml`（只讀 USD、不用 Isaac；要 `pip install usd-core`） |
 | `tools/calib_extrinsics.py` | 標記點 → `rvec tvec`，用融合同一份 `camera_model.py` 檢查 |
 | `tools/autolabel.py` | LiDAR 位置 + 外參 + 車型 → YOLO 標注 |
 | `tools/make_yolo_dataset.py` | 照樹莓派執行時的 ROI 縮放做訓練集 |
