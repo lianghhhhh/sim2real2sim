@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>env_cam_car</name>
+  <version>1.0.0</version>
+  <description>實體環境相機【車上】的部分: 樹莓派的 UDP 框 -> /env_cam_i/car_bbox 的轉接節點, 錄位姿 / 量標記點的小工具。樹莓派那邊的程式在 src/env_cam/pi (不是 ROS package)。</description>
+  <maintainer email="selenahuang0218@gmail.com">liangh</maintainer>
+  <license>MIT</license>
+
+  <depend>rclpy</depend>
+  <depend>nav_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>python3-numpy</depend>
+  <depend>python3-yaml</depend>
+
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

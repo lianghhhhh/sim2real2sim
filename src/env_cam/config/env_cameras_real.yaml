@@ -1,0 +1,89 @@
+# 實體環境相機的內外參 (樹莓派的 ROI、車上的融合都讀這個檔)。由主電腦的校正工具產生 / 更新:
+#   內參 (fx fy cx cy fisheye_k): src/env_cam/main_pc/tools/calib_intrinsics.py
+#   外參 (rvec tvec, OpenCV solvePnP: p_cam = R(rvec) p_world + tvec): .../calib_extrinsics.py
+# 世界座標 = LiDAR 地圖的 map 座標 (Nav2 / 融合用的那個), z = 地板。
+# 還沒校正的相機用 usd_quat_wxyz + position (從 Isaac 的配置抄來的) 先頂著, 只能拿來跑流程。
+# 改了之後要同步到樹莓派與車上: src/env_cam/main_pc/setup/pis.sh deploy 與 pis.sh car-sync
+width: 1456
+height: 1088
+cameras:
+  - name: cam0
+    detection_topic: /env_cam_0/car_bbox
+    fx: 1059.7512
+    fy: 1057.9385
+    cx: 770.7505
+    cy: 596.5233
+    fisheye_k: [-0.045066616, 0.0079368156, -0.0044012756, 5.6495052e-05]
+    rvec: [1.69235091, 1.65087443, -0.89418353]
+    tvec: [-0.091376, -0.211657, 4.689016]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_00.json, version: 20261221-144807, serial: pi-8f05cad53b751f50, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.32, intr_rms_px: 0.161, intr_src: calibration/intrinsics/pi-8f05cad53b751f50/20261216-105848.json, date: '2026-12-23 12:15'}
+  - name: cam1
+    detection_topic: /env_cam_1/car_bbox
+    fx: 1055.2617
+    fy: 1053.7308
+    cx: 713.9213
+    cy: 609.6051
+    fisheye_k: [-0.041259735, 0.0078292019, -0.0035951398, -0.00020505782]
+    rvec: [1.0043057, 2.21022347, -1.32444166]
+    tvec: [0.182609, -0.234713, 5.716593]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_01.json, version: 20261221-144807, serial: pi-01b9a851e7a9b439, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.34, intr_rms_px: 0.215, intr_src: calibration/intrinsics/pi-01b9a851e7a9b439/20261216-110706.json, date: '2026-12-23 12:15'}
+  - name: cam2
+    detection_topic: /env_cam_2/car_bbox
+    fx: 1057.6531
+    fy: 1056.1269
+    cx: 762.7491
+    cy: 601.91
+    fisheye_k: [-0.039957816, 0.0020776428, -0.0067686355, 0.0027001457]
+    rvec: [0.11871352, 2.87101584, -1.25545811]
+    tvec: [-0.015478, -0.36469, 4.20292]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_02.json, version: 20261221-144807, serial: pi-2a48de51a5803bdb, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.224, intr_rms_px: 0.264, intr_src: calibration/intrinsics/pi-2a48de51a5803bdb/20261216-111043.json, date: '2026-12-23 12:15'}
+  - name: cam3
+    detection_topic: /env_cam_3/car_bbox
+    fx: 1058.418
+    fy: 1057.5541
+    cx: 744.7469
+    cy: 597.146
+    fisheye_k: [-0.04334193, 0.0082302963, -0.0090719634, -0.00086036988]
+    rvec: [0.85835776, -2.18651047, 1.13908348]
+    tvec: [0.057287, -0.434959, 5.788071]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_03.json, version: 20261221-144807, serial: pi-56b985834597f84a, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.238, intr_rms_px: 0.158, intr_src: calibration/intrinsics/pi-56b985834597f84a/20261216-111819.json, date: '2026-12-23 12:15'}
+  - name: cam4
+    detection_topic: /env_cam_4/car_bbox
+    fx: 1058.5027
+    fy: 1057.1259
+    cx: 755.7427
+    cy: 635.9245
+    fisheye_k: [-0.041177868, 0.00012753106, -0.0034131854, -0.001101187]
+    rvec: [1.69576685, -1.67280599, 0.91755055]
+    tvec: [-0.232965, -0.346043, 4.790242]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_04.json, version: 20261221-144807, serial: pi-7a80a595a11d8155, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.355, intr_rms_px: 0.224, intr_src: calibration/intrinsics/pi-7a80a595a11d8155/20261216-112644.json, date: '2026-12-23 12:15'}
+  - name: cam5
+    detection_topic: /env_cam_5/car_bbox
+    fx: 1056.3602
+    fy: 1054.0406
+    cx: 727.2591
+    cy: 644.5692
+    fisheye_k: [-0.040157627, 0.0064179962, -0.0070081053, -0.00078343703]
+    rvec: [2.11014372, -0.67489902, 0.61773813]
+    tvec: [0.16517, -0.660518, 5.789311]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_05.json, version: 20261221-144807, serial: pi-6780ddb6db15bb94, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.2, intr_rms_px: 0.214, intr_src: calibration/intrinsics/pi-6780ddb6db15bb94/20261216-122629.json, date: '2026-12-23 12:15'}
+  - name: cam6
+    detection_topic: /env_cam_6/car_bbox
+    fx: 1057.1122
+    fy: 1055.324
+    cx: 723.296
+    cy: 595.4578
+    fisheye_k: [-0.044111231, 0.013534872, -0.0044755425, 0.00034814732]
+    rvec: [2.25372693, 0.05668626, -0.09844438]
+    tvec: [0.073376, -0.094039, 4.226146]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_06.json, version: 20261221-144807, serial: pi-65853f574786b89f, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.175, intr_rms_px: 0.298, intr_src: calibration/intrinsics/pi-65853f574786b89f/20261216-123022.json, date: '2026-12-23 12:15'}
+  - name: cam7
+    detection_topic: /env_cam_7/car_bbox
+    fx: 1055.9157
+    fy: 1054.3054
+    cx: 740.6915
+    cy: 596.7662
+    fisheye_k: [-0.038505054, 0.00083414901, -0.0056209365, -0.00033046227]
+    rvec: [1.90393713, 0.9113691, -0.51847443]
+    tvec: [-0.089607, -0.160069, 5.733341]
+    calib: {src: calibration/extrinsics/20261221-144807/cam_07.json, version: 20261221-144807, serial: pi-f50e8f978b6d68d5, world: map, map_from_world: [0.0682, 0.0036, -0.3497], pred_mm: 1.44, loo_px: 0.217, intr_rms_px: 0.26, intr_src: calibration/intrinsics/pi-f50e8f978b6d68d5/20261221-132155.json, date: '2026-12-23 12:15'}

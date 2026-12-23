@@ -210,11 +210,15 @@ class CollectDataNode(Node):
             10
         )
 
+        # BEST_EFFORT: 實體車的 /wheel_feedback 是 BEST_EFFORT 發的, 用預設的 RELIABLE 訂會
+        # "offering incompatible QoS", 一則都收不到 (2026-12-23 之前的實體車 CSV 都沒有四輪轉速)。
+        # BEST_EFFORT 的訂閱者也收得到 RELIABLE 的發佈者 (Isaac 的 /joint_states), 兩邊都能用。
         self.joint_subscriber = self.create_subscription(
             JointState,
             self.get_parameter('wheel_feedback_topic').value,
             self.joint_state_callback,
-            10
+            QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
+                       history=HistoryPolicy.KEEP_LAST, depth=50)
         )
 
         p('gt_odom_topic', '/odom')

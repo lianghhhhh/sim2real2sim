@@ -149,6 +149,10 @@ def generate_launch_description():
         # 實體車給 0.012: 仍遠低於追丟的 70 mm (另外還有 lidar_lock_* 的鎖死偵測與融合的卡方閘門)。
         DeclareLaunchArgument('fusion_lidar_sigma_max', default_value='0.0025',
                               description='fus_ 擋 LiDAR 量測的 sigma 上限 (m); 0 = 不擋'),
+        # fusion_loc.yaml 的 0.04 是 5 cm 模擬地圖 (0.7 x 解析度)。實體 a395.yaml 是 2.5 cm ->
+        # 0.0175。2026-12-21: 用 0.04 時融合幾乎只跟相機 (跟 mc_ 差 0.5 cm), 吃到相機 2~3 cm 的偏差
+        DeclareLaunchArgument('fusion_lidar_sigma_floor', default_value='0.04',
+                              description='fus_ 的 LiDAR 量測雜訊下限 (m); 地圖解析度 x 0.7'),
         DeclareLaunchArgument('wheel_scale', default_value='1.0',
                               description='whl_ / fus_ 的有效輪半徑比例 (實際輪徑 / 節點的 wheel_radius 0.051356)'),
         # 絕對量測的常數延遲 (s), 加回量測的時戳上 (見 car_loc_fusion/sources.py 「時鐘偏移」那段:
@@ -173,6 +177,16 @@ def generate_launch_description():
                               description='lidar_localizer 的 lock_residual (m): 殘差連續超過就判鎖死'),
         DeclareLaunchArgument('lidar_lock_inlier', default_value='0.85',
                               description='lidar_localizer 的 lock_inlier: inlier 連續低於就判鎖死'),
+        # ---- 實體環境相機 (src/env_cam: 樹莓派 pi/ + 車上 car/ 的 env_cam_bridge) ----
+        # 框由每台樹莓派自己跑 YOLO、經 env_cam_bridge 發到 /env_cam_i/car_bbox: 這裡不要再開偵測節點
+        # (detector:=false), 相機內外參與車型改用實體的那兩份。預設值 = 以前的行為 (模擬)。
+        DeclareLaunchArgument('detector', default_value='true',
+                              description='開本機的 multicam_detector (訂閱 /env_cam_i/rgb)。'
+                                          '實體環境相機 (樹莓派) 給 false'),
+        DeclareLaunchArgument('cameras_file', default_value='',
+                              description='相機內外參; 空 = car_loc_multicam/config/env_cameras.yaml (Isaac)'),
+        DeclareLaunchArgument('car_model_file', default_value='',
+                              description='車型; 空 = car_loc_multicam/config/car_model.yaml (Isaac)'),
     ]
     use_sim_time = LaunchConfiguration('use_sim_time')
     initial_pose = ParameterValue(
@@ -181,6 +195,11 @@ def generate_launch_description():
         'imu_topic': LaunchConfiguration('imu_topic'),
         'gravity_mode': LaunchConfiguration('gravity_mode'),
         'yaw_source': LaunchConfiguration('yaw_source'),
+    }
+    # 偵測節點與兩個融合節點都讀這兩個檔 (空字串 = 各 package 預設的 Isaac 版本)
+    env_cam_files = {
+        'cameras_file': ParameterValue(LaunchConfiguration('cameras_file'), value_type=str),
+        'car_model_file': ParameterValue(LaunchConfiguration('car_model_file'), value_type=str),
     }
     wheel_input = {
         'joint_states_topic': LaunchConfiguration('joint_states_topic'),
@@ -259,11 +278,13 @@ def generate_launch_description():
         package='car_loc_multicam', executable='multicam_detector',
         name='multicam_detector', output='screen',
         condition=IfCondition(PythonExpression(
-            ["'", LaunchConfiguration('multicam'), "' == 'true' and ('",
+            ["'", LaunchConfiguration('multicam'), "' == 'true' and '",
+             LaunchConfiguration('detector'), "' == 'true' and ('",
              LaunchConfiguration('fusion'), "' == 'true' or '",
              LaunchConfiguration('multicam_only'), "' == 'true')"])),
         parameters=[mc_params, {
             'use_sim_time': use_sim_time,
+            **env_cam_files,
             'odom_topic': PythonExpression(
                 ["'/fusion_loc/odom' if "] + fusion_on + [" else '/multicam_loc/odom'"]),
         }])
@@ -283,6 +304,7 @@ def generate_launch_description():
         parameters=[{
             **multicam_base, **fusion_base,
             'use_sim_time': use_sim_time,
+            **env_cam_files,
             'publish_tf': owns_tf('fusion'),
             **imu_mode, **wheel_input,
             'sigma_acc': ParameterValue(
@@ -293,6 +315,8 @@ def generate_launch_description():
                 LaunchConfiguration('lidar'), value_type=bool),
             'lidar_sigma_max': ParameterValue(
                 LaunchConfiguration('fusion_lidar_sigma_max'), value_type=float),
+            'lidar_sigma_floor': ParameterValue(
+                LaunchConfiguration('fusion_lidar_sigma_floor'), value_type=float),
             'bbox_extra_delay': ParameterValue(
                 LaunchConfiguration('bbox_extra_delay'), value_type=float),
             'lidar_extra_delay': ParameterValue(
@@ -310,6 +334,7 @@ def generate_launch_description():
         parameters=[{
             **fusion_base, **multicam_base,
             'use_sim_time': use_sim_time,
+            **env_cam_files,
             'publish_tf': owns_tf('multicam'),
             **imu_mode, **wheel_input,
             'sigma_acc': ParameterValue(
